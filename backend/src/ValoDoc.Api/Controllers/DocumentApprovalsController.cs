@@ -43,6 +43,7 @@ public class DocumentApprovalsController : ControllerBase
     {
         var approval = await _db.DocumentApprovals
             .Include(a => a.Document)
+                .ThenInclude(d => d.Owner)
             .Include(a => a.Area)
             .Include(a => a.Usuario)
             .FirstOrDefaultAsync(a => a.Id == approvalId && a.DocumentId == documentId, ct);
@@ -58,12 +59,28 @@ public class DocumentApprovalsController : ControllerBase
         approval.Comentario = request.Comentario;
         approval.Fecha = DateTimeOffset.UtcNow;
 
-        // Si todas las aprobaciones están aprobadas, el documento pasa a Approved.
         var allApprovals = await _db.DocumentApprovals
             .Where(a => a.DocumentId == documentId)
             .ToListAsync(ct);
         var anyRejected = allApprovals.Any(a => a.Id == approvalId ? request.Decision == ApprovalStatus.Rechazado : a.Estado == ApprovalStatus.Rechazado);
         var allApproved = allApprovals.All(a => a.Id == approvalId ? request.Decision == ApprovalStatus.Aprobado : a.Estado == ApprovalStatus.Aprobado);
+
+        // Notificaciones al owner
+        var ownerNotifType = request.Decision == ApprovalStatus.Aprobado
+            ? NotificationType.ApprovalGranted
+            : NotificationType.ApprovalRejected;
+        var ownerMsg = request.Decision == ApprovalStatus.Aprobado
+            ? $"{approval.Area.Nombre} aprobó \"{approval.Document.Titulo}\""
+            : $"{approval.Area.Nombre} rechazó \"{approval.Document.Titulo}\"";
+
+        _db.Notifications.Add(new Notification
+        {
+            Id = Guid.NewGuid(),
+            UserId = approval.Document.OwnerId,
+            DocumentId = approval.DocumentId,
+            Type = ownerNotifType,
+            Mensaje = ownerMsg,
+        });
 
         if (anyRejected)
         {
@@ -75,6 +92,17 @@ public class DocumentApprovalsController : ControllerBase
             approval.Document.FechaAprobacion = DateTimeOffset.UtcNow;
             if (approval.Document.FechaVigencia is null)
                 approval.Document.FechaVigencia = DateTimeOffset.UtcNow;
+            if (approval.Document.ProximaRevision is null)
+                approval.Document.ProximaRevision = DateTimeOffset.UtcNow.AddYears(1);
+
+            _db.Notifications.Add(new Notification
+            {
+                Id = Guid.NewGuid(),
+                UserId = approval.Document.OwnerId,
+                DocumentId = approval.DocumentId,
+                Type = NotificationType.DocumentPublished,
+                Mensaje = $"\"{approval.Document.Titulo}\" fue publicado como versión vigente",
+            });
         }
 
         approval.Document.UltimaModificacion = DateTimeOffset.UtcNow;
@@ -101,13 +129,13 @@ public class DocumentApprovalsController : ControllerBase
         if (request.AreaIds.Count == 0)
             return BadRequest(new { error = "Debe indicar al menos un área aprobadora" });
 
-        // Borrar aprobaciones previas pendientes para reemitir
         var existing = await _db.DocumentApprovals
             .Where(a => a.DocumentId == documentId)
             .ToListAsync(ct);
         _db.DocumentApprovals.RemoveRange(existing);
 
         int orden = 0;
+        var createdForAreas = new List<Guid>();
         foreach (var areaId in request.AreaIds)
         {
             if (!await _db.Areas.AnyAsync(a => a.Id == areaId, ct)) continue;
@@ -118,6 +146,25 @@ public class DocumentApprovalsController : ControllerBase
                 AreaId = areaId,
                 Estado = ApprovalStatus.Pendiente,
                 Orden = request.Secuencial ? orden++ : 0,
+            });
+            createdForAreas.Add(areaId);
+        }
+
+        // Notificar a todos los usuarios de las áreas aprobadoras
+        var usersToNotify = await _db.Users
+            .Where(u => u.AreaId.HasValue && createdForAreas.Contains(u.AreaId.Value))
+            .Select(u => u.Id)
+            .ToListAsync(ct);
+
+        foreach (var userId in usersToNotify)
+        {
+            _db.Notifications.Add(new Notification
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                DocumentId = documentId,
+                Type = NotificationType.ApprovalRequested,
+                Mensaje = $"Revisión pendiente: \"{doc.Titulo}\"",
             });
         }
 

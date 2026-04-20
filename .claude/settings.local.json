@@ -45,7 +45,23 @@
       "Bash(git init *)",
       "Bash(git config *)",
       "Bash(git check-ignore *)",
-      "Bash(git add *)"
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:5237/api/dashboard/stats)",
+      "Bash(curl -s -o /dev/null -w \"API:%{http_code}  \" http://localhost:5237/api/dashboard/stats)",
+      "Bash(curl -s -o /dev/null -w \"Inbox:%{http_code}  \" http://localhost:5237/api/inbox/me)",
+      "Bash(curl -s -o /dev/null -w \"Notif:%{http_code}  \" http://localhost:5237/api/notifications/unread-count)",
+      "Bash(curl -s http://localhost:5237/api/inbox/me)",
+      "Bash(curl -s \"http://localhost:5237/api/notifications?limit=5\")",
+      "Bash(curl -s http://localhost:5237/api/notifications/unread-count)",
+      "Bash(curl -s -H \"X-User-Email: j.alvarez@valo.bank\" http://localhost:5237/api/inbox/me)",
+      "Bash(curl -s -H \"X-User-Email: j.alvarez@valo.bank\" \"http://localhost:5237/api/notifications?limit=5\")",
+      "Bash(curl -s http://localhost:5237/api/meta/areas)",
+      "Skill(claude-api)",
+      "Bash(gh api *)",
+      "Bash(taskkill //F //PID 10736)",
+      "Bash(curl -s -X POST http://localhost:5237/api/ai/chat -H \"Content-Type: application/json\" -d '{\"question\":\"¿Qué procedimiento se aplica para abrir una cuenta?\"}')",
+      "Bash(curl *)"
     ]
   }
 }

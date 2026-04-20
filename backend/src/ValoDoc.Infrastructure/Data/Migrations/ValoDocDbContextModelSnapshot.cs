@@ -244,6 +244,46 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.ToTable("Macroprocesos");
                 });
 
+            modelBuilder.Entity("ValoDoc.Domain.Entities.Notification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("DocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("FechaCreacion")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("FechaLectura")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("Leida")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Mensaje")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId");
+
+                    b.HasIndex("FechaCreacion");
+
+                    b.HasIndex("UserId", "Leida");
+
+                    b.ToTable("Notifications");
+                });
+
             modelBuilder.Entity("ValoDoc.Domain.Entities.Proceso", b =>
                 {
                     b.Property<Guid>("Id")
@@ -400,6 +440,24 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("ValoDoc.Domain.Entities.Notification", b =>
+                {
+                    b.HasOne("ValoDoc.Domain.Entities.Document", "Document")
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ValoDoc.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("ValoDoc.Domain.Entities.Proceso", b =>

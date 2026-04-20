@@ -15,6 +15,7 @@ public class ValoDocDbContext : DbContext
     public DbSet<Macroproceso> Macroprocesos => Set<Macroproceso>();
     public DbSet<Proceso> Procesos => Set<Proceso>();
     public DbSet<Subproceso> Subprocesos => Set<Subproceso>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -105,6 +106,21 @@ public class ValoDocDbContext : DbContext
                 .OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Area).WithMany().HasForeignKey(x => x.AreaId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<Notification>(e =>
+        {
+            e.Property(x => x.Mensaje).HasMaxLength(500).IsRequired();
+            e.HasIndex(x => new { x.UserId, x.Leida });
+            e.HasIndex(x => x.FechaCreacion);
+            e.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Document)
+                .WithMany()
+                .HasForeignKey(x => x.DocumentId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

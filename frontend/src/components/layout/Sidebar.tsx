@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard,
@@ -9,7 +10,9 @@ import {
   ShieldCheck,
   Sparkles,
   LogOut,
+  Inbox,
 } from 'lucide-react'
+import { getMyInbox } from '@/api/inbox'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
 
@@ -20,9 +23,10 @@ interface NavItem {
   badge?: string
 }
 
-const primaryNav: NavItem[] = [
+const primaryNavBase: NavItem[] = [
   { to: '/', label: 'Tablero', icon: LayoutDashboard },
-  { to: '/documentos', label: 'Documentos', icon: FileText, badge: '901' },
+  { to: '/bandeja', label: 'Bandeja', icon: Inbox },
+  { to: '/documentos', label: 'Documentos', icon: FileText },
   { to: '/procesos', label: 'Procesos', icon: Network },
   { to: '/capacitacion', label: 'Capacitación', icon: GraduationCap },
 ]
@@ -37,6 +41,25 @@ const secondaryNav: NavItem[] = [
 export function Sidebar() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const [inboxCount, setInboxCount] = useState<number | null>(null)
+
+  useEffect(() => {
+    const load = () => {
+      getMyInbox()
+        .then((items) => setInboxCount(items.length))
+        .catch(() => setInboxCount(null))
+    }
+    load()
+    const id = setInterval(load, 30_000)
+    return () => clearInterval(id)
+  }, [])
+
+  const primaryNav: NavItem[] = primaryNavBase.map((n) =>
+    n.to === '/bandeja' && inboxCount && inboxCount > 0
+      ? { ...n, badge: String(inboxCount) }
+      : n
+  )
+
   const initials = user
     ? user.nombre.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()
     : '··'

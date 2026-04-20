@@ -8,35 +8,39 @@ import {
   TrendingUp,
   ArrowUpRight,
   ChevronRight,
+  Calendar,
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardBody, CardDescription } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { StatusPill } from '@/components/ui/StatusPill'
 import { typeLabels } from '@/data/documents'
-import { formatDateLong } from '@/lib/utils'
+import { formatDateLong, cn } from '@/lib/utils'
 import { listDocuments, type DocumentListItem } from '@/api/documents'
+import { getDashboardStats, type DashboardStats } from '@/api/dashboard'
+import { getMyInbox, type InboxItem } from '@/api/inbox'
+import { useAuth } from '@/contexts/AuthContext'
 
 export function Dashboard() {
+  const { user } = useAuth()
   const [docs, setDocs] = useState<DocumentListItem[]>([])
-  const [loading, setLoading] = useState(true)
-
+  const [stats, setStats] = useState<DashboardStats | null>(null)
+  const [inbox, setInbox] = useState<InboxItem[]>([])
   useEffect(() => {
-    listDocuments()
-      .then(setDocs)
-      .catch(() => setDocs([]))
-      .finally(() => setLoading(false))
+    Promise.all([
+      listDocuments(),
+      getDashboardStats(),
+      getMyInbox().catch(() => []),
+    ])
+      .then(([d, s, i]) => {
+        setDocs(d)
+        setStats(s)
+        setInbox(i)
+      })
+      .catch(() => {})
   }, [])
 
   const recientes = docs.slice(0, 5)
-  const pendientesMios = docs.filter((d) => d.estado === 'review' || d.estado === 'pending').slice(0, 3)
-
-  const counts = {
-    vigentes: docs.filter((d) => d.estado === 'approved').length,
-    revision: docs.filter((d) => d.estado === 'review').length,
-    pendientes: docs.filter((d) => d.estado === 'pending' || d.estado === 'draft').length,
-    total: docs.length,
-  }
-  const cumplimiento = counts.total > 0 ? ((counts.vigentes / counts.total) * 100).toFixed(1) : '—'
+  const firstName = user?.nombre.split(' ')[0] ?? ''
 
   return (
     <div className="max-w-[1440px] mx-auto px-8 py-10 animate-fade-in">
@@ -46,12 +50,18 @@ export function Dashboard() {
           Tablero · Lunes 20 de abril, 2026
         </p>
         <h1 className="h-display text-display text-ink-950 text-balance max-w-2xl">
-          Buen día, Miguel.
-          <span className="italic text-ink-500"> Hoy tenés </span>
-          <span className="text-accent-700">
-            {loading ? '—' : `${pendientesMios.length} ${pendientesMios.length === 1 ? 'documento' : 'documentos'}`}
-          </span>
-          <span className="italic text-ink-500"> esperando tu revisión.</span>
+          Buen día{firstName && `, ${firstName}`}.
+          {inbox.length > 0 ? (
+            <>
+              <span className="italic text-ink-500"> Hoy tenés </span>
+              <span className="text-accent-700">
+                {inbox.length} {inbox.length === 1 ? 'documento' : 'documentos'}
+              </span>
+              <span className="italic text-ink-500"> esperando tu revisión.</span>
+            </>
+          ) : (
+            <span className="italic text-ink-500"> Tu bandeja está al día.</span>
+          )}
         </h1>
       </header>
 
@@ -59,34 +69,117 @@ export function Dashboard() {
       <section className="grid grid-cols-4 gap-4 mb-10">
         <KpiCard
           label="Vigentes"
-          value={loading ? '—' : String(counts.vigentes)}
-          delta={`sobre ${counts.total} totales`}
+          value={stats ? String(stats.totalVigentes) : '—'}
+          delta={
+            stats
+              ? `sobre ${stats.totalVigentes + stats.totalRevision + stats.totalPendientes + stats.totalObsoletos} totales`
+              : 'cargando'
+          }
           icon={CheckCircle2}
           accent="approved"
         />
         <KpiCard
           label="En revisión"
-          value={loading ? '—' : String(counts.revision)}
-          delta="esperando aprobación"
+          value={stats ? String(stats.totalRevision) : '—'}
+          delta={inbox.length > 0 ? `${inbox.length} en tu bandeja` : 'esperando aprobación'}
           icon={Clock}
           accent="review"
         />
         <KpiCard
-          label="Pendientes"
-          value={loading ? '—' : String(counts.pendientes)}
-          delta="borradores o pendientes"
+          label="Por vencer 30d"
+          value={stats ? String(stats.porVencer30Dias + stats.vencidos) : '—'}
+          delta={stats && stats.vencidos > 0 ? `${stats.vencidos} ya vencidos` : 'próximas revisiones'}
           icon={AlertTriangle}
-          accent="pending"
+          accent={stats && stats.vencidos > 0 ? 'pending' : 'review'}
         />
         <KpiCard
           label="Cumplimiento"
-          value={loading ? '—' : `${cumplimiento}%`}
+          value={stats ? `${stats.cumplimiento}%` : '—'}
           delta="vigentes / total"
           trend="up"
           icon={TrendingUp}
           accent="brand"
         />
       </section>
+
+      {/* Upcoming expirations */}
+      {stats && stats.proximasRevisiones.length > 0 && (
+        <section className="mb-10">
+          <Card className="border-status-review/40 bg-status-review-soft/30">
+            <CardHeader className="flex items-start justify-between">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 h-9 w-9 rounded bg-status-review-soft text-status-review flex items-center justify-center shrink-0">
+                  <AlertTriangle className="h-4 w-4" />
+                </span>
+                <div>
+                  <CardTitle>Próximas a vencer</CardTitle>
+                  <CardDescription>
+                    Documentos vigentes cuya próxima revisión se acerca (o ya pasó).
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <div className="border-t border-ink-100">
+              <table className="w-full text-sm">
+                <tbody>
+                  {stats.proximasRevisiones.map((alert, i) => {
+                    const urgente = alert.diasRestantes <= 0
+                    return (
+                      <tr
+                        key={alert.documentId}
+                        className={cn(
+                          'hover:bg-paper-elevated transition-colors',
+                          i !== stats.proximasRevisiones.length - 1 && 'border-b border-ink-100'
+                        )}
+                      >
+                        <td className="pl-6 pr-3 py-3 w-32">
+                          <Link
+                            to={`/documentos/${alert.documentId}`}
+                            className="font-mono text-xs text-ink-500 tabular-nums hover:text-accent-700"
+                          >
+                            {alert.codigo}
+                          </Link>
+                        </td>
+                        <td className="px-3 py-3">
+                          <Link
+                            to={`/documentos/${alert.documentId}`}
+                            className="font-medium text-ink-950 hover:text-accent-700 line-clamp-1 block"
+                          >
+                            {alert.titulo}
+                          </Link>
+                          <p className="text-xs text-ink-500 mt-0.5">{alert.area}</p>
+                        </td>
+                        <td className="px-3 py-3 w-40">
+                          <div className="flex items-center gap-1.5 text-xs">
+                            <Calendar className="h-3 w-3 text-ink-400" />
+                            <time className="font-mono tabular-nums text-ink-600">
+                              {formatDateLong(alert.proximaRevision)}
+                            </time>
+                          </div>
+                        </td>
+                        <td className="pr-6 pl-3 py-3 w-36 text-right">
+                          <span
+                            className={cn(
+                              'inline-flex items-center px-2.5 h-6 rounded-full text-xs font-semibold uppercase tracking-wider font-mono tabular-nums',
+                              urgente
+                                ? 'bg-status-pending-soft text-status-pending'
+                                : 'bg-status-review-soft text-status-review'
+                            )}
+                          >
+                            {urgente
+                              ? `Vencido ${Math.abs(alert.diasRestantes)}d`
+                              : `En ${alert.diasRestantes}d`}
+                          </span>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </section>
+      )}
 
       {/* Two-col */}
       <section className="grid grid-cols-3 gap-6">
@@ -187,34 +280,43 @@ export function Dashboard() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <CardTitle>Tu bandeja</CardTitle>
-                <span className="text-xs font-mono tabular-nums text-accent-700 font-semibold">
-                  {pendientesMios.length} pendientes
-                </span>
+                <Link
+                  to="/bandeja"
+                  className="text-xs font-mono tabular-nums text-accent-700 font-semibold hover:underline"
+                >
+                  {inbox.length} pendiente{inbox.length === 1 ? '' : 's'}
+                </Link>
               </div>
               <CardDescription>Esperando tu aprobación</CardDescription>
             </CardHeader>
             <CardBody className="pt-0 space-y-3">
-              {pendientesMios.map((doc) => (
+              {inbox.length === 0 ? (
+                <p className="text-xs text-ink-500 italic text-center py-4">
+                  No tenés aprobaciones pendientes.
+                </p>
+              ) : (
+                inbox.slice(0, 3).map((item) => (
                 <Link
-                  key={doc.id}
-                  to={`/documentos/${doc.id}`}
+                  key={item.approvalId}
+                  to={`/documentos/${item.documentId}`}
                   className="block group p-4 rounded border border-ink-100 hover:border-ink-300 hover:shadow-sm transition-all"
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <span className="font-mono text-xs text-ink-500 tabular-nums">
-                      {doc.codigo}
+                      {item.documentCodigo}
                     </span>
-                    <StatusPill status={doc.estado} />
+                    <StatusPill status="review" />
                   </div>
                   <p className="text-sm font-medium text-ink-950 line-clamp-2 mb-3 group-hover:text-accent-700 transition-colors">
-                    {doc.titulo}
+                    {item.documentTitulo}
                   </p>
                   <div className="flex items-center justify-between text-xs text-ink-500">
-                    <span>{doc.area}</span>
+                    <span>{item.area}</span>
                     <ArrowUpRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
                   </div>
                 </Link>
-              ))}
+                ))
+              )}
             </CardBody>
           </Card>
 

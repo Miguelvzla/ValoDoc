@@ -1,0 +1,155 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using ValoDoc.Api.Contracts;
+using ValoDoc.Api.Services;
+using ValoDoc.Infrastructure.Data;
+
+namespace ValoDoc.Api.Controllers;
+
+[ApiController]
+[Route("api/ai")]
+public class AiController : ControllerBase
+{
+    private readonly ValoDocDbContext _db;
+    private readonly IAiService _ai;
+    private readonly ILogger<AiController> _logger;
+
+    public AiController(ValoDocDbContext db, IAiService ai, ILogger<AiController> logger)
+    {
+        _db = db;
+        _ai = ai;
+        _logger = logger;
+    }
+
+    [HttpPost("chat")]
+    public async Task<ActionResult<ChatResponseDto>> Chat(
+        [FromBody] ChatRequest request,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.Question))
+            return BadRequest(new { error = "Pregunta vacía" });
+
+        var keywords = ExtractKeywords(request.Question);
+        var docs = await FindRelevantDocumentsAsync(keywords, limit: 6, ct);
+
+        try
+        {
+            var result = await _ai.ChatAsync(request.Question, docs, ct);
+            return Ok(new ChatResponseDto(result.Answer,
+                result.Sources.Select(s => new CitationDto(s.Id, s.Codigo, s.Titulo)).ToList(),
+                _ai.IsMock));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error calling AI service");
+            return StatusCode(502, new { error = "El asistente no está disponible. Probá más tarde." });
+        }
+    }
+
+    [HttpPost("summarize/{documentId:guid}")]
+    public async Task<ActionResult<SummarizeResponseDto>> Summarize(Guid documentId, CancellationToken ct)
+    {
+        var doc = await _db.Documents.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.Id == documentId, ct);
+        if (doc is null) return NotFound();
+
+        try
+        {
+            var summary = await _ai.SummarizeAsync(doc.Titulo, doc.Observaciones, ct);
+            return Ok(new SummarizeResponseDto(summary, _ai.IsMock));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error summarizing document {DocumentId}", documentId);
+            return StatusCode(502, new { error = "No se pudo generar el resumen" });
+        }
+    }
+
+    [HttpPost("draft")]
+    public async Task<ActionResult<GenerateDraftResponseDto>> Draft(
+        [FromBody] GenerateDraftRequest request,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.Tipo) || string.IsNullOrWhiteSpace(request.Objetivo))
+            return BadRequest(new { error = "Tipo y objetivo son obligatorios" });
+
+        try
+        {
+            var draft = await _ai.GenerateDraftAsync(request.Tipo, request.Objetivo, ct);
+            return Ok(new GenerateDraftResponseDto(draft, _ai.IsMock));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error generating draft");
+            return StatusCode(502, new { error = "No se pudo generar el borrador" });
+        }
+    }
+
+    private static IReadOnlyList<string> ExtractKeywords(string question)
+    {
+        var stopwords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "el","la","los","las","un","una","unos","unas","de","del","a","al","en","y","o","que","qué",
+            "por","para","con","sin","sobre","me","te","se","su","sus","es","son","lo","ser","está","hay",
+            "cómo","como","cuál","cuando","cuándo","dónde","donde","mi","tu","este","esta","eso","eso",
+            "hacer","tener","puede","pueden","debe","deben","qué","quién","quien","cual","cuales","cuáles"
+        };
+        return question
+            .Split(new[] { ' ', ',', '.', '?', '¿', '!', '¡', ';', ':', '\t', '\n' },
+                StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length >= 4 && !stopwords.Contains(w))
+            .Select(w => w.Trim().ToLowerInvariant())
+            .Distinct()
+            .Take(8)
+            .ToList();
+    }
+
+    private async Task<IReadOnlyList<AiDocContext>> FindRelevantDocumentsAsync(
+        IReadOnlyList<string> keywords,
+        int limit,
+        CancellationToken ct)
+    {
+        if (keywords.Count == 0) return [];
+
+        // Para MVP materializamos y scoreamos client-side (catálogo chico).
+        // Cuando escale: migrar a full-text search / vectors.
+        var candidates = await _db.Documents
+            .AsNoTracking()
+            .Include(d => d.Area)
+            .Where(d => d.Estado != Domain.Enums.DocumentStatus.Obsolete)
+            .Select(d => new
+            {
+                d.Id, d.Codigo, d.Titulo, AreaNombre = d.Area.Nombre, d.Observaciones
+            })
+            .ToListAsync(ct);
+
+        var scored = candidates
+            .Select(d => new
+            {
+                Doc = d,
+                Score = ScoreMatch(d.Titulo, d.Codigo, d.Observaciones, keywords)
+            })
+            .Where(x => x.Score > 0)
+            .OrderByDescending(x => x.Score)
+            .Take(limit)
+            .Select(x => new AiDocContext(x.Doc.Id, x.Doc.Codigo, x.Doc.Titulo, x.Doc.AreaNombre, x.Doc.Observaciones))
+            .ToList();
+
+        return scored;
+    }
+
+    private static int ScoreMatch(string titulo, string codigo, string? observaciones, IReadOnlyList<string> keywords)
+    {
+        int score = 0;
+        var t = titulo.ToLowerInvariant();
+        var c = codigo.ToLowerInvariant();
+        var o = observaciones?.ToLowerInvariant() ?? string.Empty;
+        foreach (var k in keywords)
+        {
+            if (c.Contains(k)) score += 3;
+            if (t.Contains(k)) score += 2;
+            if (o.Contains(k)) score += 1;
+        }
+        return score;
+    }
+}

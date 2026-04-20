@@ -5,6 +5,8 @@ import { Dashboard } from '@/pages/Dashboard'
 import { Documents } from '@/pages/Documents'
 import { DocumentDetail } from '@/pages/DocumentDetail'
 import { NewDocument } from '@/pages/NewDocument'
+import { Inbox } from '@/pages/Inbox'
+import { Assistant } from '@/pages/Assistant'
 import { Login } from '@/pages/Login'
 import { Placeholder } from '@/pages/Placeholder'
 
@@ -16,6 +18,7 @@ function App() {
         <Route path="login" element={<Login />} />
         <Route element={<AppShell />}>
           <Route index element={<Dashboard />} />
+          <Route path="bandeja" element={<Inbox />} />
           <Route path="documentos" element={<Documents />} />
           <Route path="documentos/nuevo" element={<NewDocument />} />
           <Route path="documentos/:id" element={<DocumentDetail />} />
@@ -55,15 +58,7 @@ function App() {
               />
             }
           />
-          <Route
-            path="asistente"
-            element={
-              <Placeholder
-                title="Asistente inteligente"
-                description="Consultas en lenguaje natural sobre la documentación del banco con respuestas citadas. En desarrollo."
-              />
-            }
-          />
+          <Route path="asistente" element={<Assistant />} />
           <Route
             path="admin"
             element={

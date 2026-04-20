@@ -1,5 +1,6 @@
-import { Search, Bell, HelpCircle, Command } from 'lucide-react'
+import { Search, HelpCircle, Command } from 'lucide-react'
 import { Input } from '@/components/ui/Input'
+import { NotificationBell } from './NotificationBell'
 
 export function TopBar() {
   return (
@@ -17,35 +18,14 @@ export function TopBar() {
       </div>
 
       <div className="flex items-center gap-1">
-        <IconButton label="Ayuda">
+        <button
+          aria-label="Ayuda"
+          className="h-9 w-9 flex items-center justify-center rounded text-ink-500 hover:bg-ink-100 hover:text-ink-950 transition-colors"
+        >
           <HelpCircle className="h-5 w-5" />
-        </IconButton>
-        <IconButton label="Notificaciones" hasIndicator>
-          <Bell className="h-5 w-5" />
-        </IconButton>
+        </button>
+        <NotificationBell />
       </div>
     </header>
-  )
-}
-
-function IconButton({
-  children,
-  label,
-  hasIndicator,
-}: {
-  children: React.ReactNode
-  label: string
-  hasIndicator?: boolean
-}) {
-  return (
-    <button
-      aria-label={label}
-      className="relative h-9 w-9 flex items-center justify-center rounded text-ink-500 hover:bg-ink-100 hover:text-ink-950 transition-colors"
-    >
-      {children}
-      {hasIndicator && (
-        <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-accent-700 ring-2 ring-paper-elevated" />
-      )}
-    </button>
   )
 }

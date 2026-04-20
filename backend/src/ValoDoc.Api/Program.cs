@@ -20,6 +20,19 @@ builder.Services.AddSwaggerGen(o =>
 });
 
 builder.Services.AddValoDocInfrastructure(builder.Configuration);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ValoDoc.Api.Services.CurrentUserResolver>();
+
+// AI service — Claude si hay API key, mock si no
+var anthropicKey = builder.Configuration["Anthropic:ApiKey"];
+if (!string.IsNullOrWhiteSpace(anthropicKey))
+{
+    builder.Services.AddSingleton<ValoDoc.Api.Services.IAiService, ValoDoc.Api.Services.ClaudeAiService>();
+}
+else
+{
+    builder.Services.AddSingleton<ValoDoc.Api.Services.IAiService, ValoDoc.Api.Services.MockAiService>();
+}
 
 builder.Services.AddCors(o => o.AddPolicy(CorsPolicyName, p =>
 {
