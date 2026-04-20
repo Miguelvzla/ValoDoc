@@ -1,0 +1,708 @@
+import { useEffect, useState } from 'react'
+import { useParams, Link, useNavigate } from 'react-router-dom'
+import {
+  ArrowLeft,
+  Download,
+  Printer,
+  Share2,
+  MoreHorizontal,
+  FileText,
+  Lock,
+  Calendar,
+  User,
+  Building2,
+  GitBranch,
+  CheckCircle2,
+  Clock,
+  Network,
+  Users,
+  Link as LinkIcon,
+  MessageSquare,
+  AlertCircle,
+  XCircle,
+  Loader2,
+} from 'lucide-react'
+import { Button } from '@/components/ui/Button'
+import { StatusPill } from '@/components/ui/StatusPill'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs'
+import { typeLabels } from '@/data/documents'
+import { formatDate, formatDateLong, cn } from '@/lib/utils'
+import { getDocument, type DocumentDetail as DocDetail } from '@/api/documents'
+import { listVersions, downloadUrl, type DocumentVersionDto } from '@/api/versions'
+import { listApprovals, type DocumentApprovalDto } from '@/api/approvals'
+
+export function DocumentDetail() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+
+  const [doc, setDoc] = useState<DocDetail | null>(null)
+  const [versions, setVersions] = useState<DocumentVersionDto[]>([])
+  const [approvals, setApprovals] = useState<DocumentApprovalDto[]>([])
+  const [loading, setLoading] = useState(true)
+  const [notFound, setNotFound] = useState(false)
+
+  useEffect(() => {
+    if (!id) return
+    setLoading(true)
+    setNotFound(false)
+
+    Promise.all([
+      getDocument(id).catch(() => null),
+      listVersions(id).catch(() => []),
+      listApprovals(id).catch(() => []),
+    ])
+      .then(([d, v, a]) => {
+        if (!d) setNotFound(true)
+        setDoc(d)
+        setVersions(v)
+        setApprovals(a)
+      })
+      .finally(() => setLoading(false))
+  }, [id])
+
+  if (loading) {
+    return (
+      <div className="max-w-[1440px] mx-auto px-8 py-20 text-center">
+        <Loader2 className="h-6 w-6 text-ink-400 mx-auto mb-3 animate-spin" />
+        <p className="text-sm text-ink-500">Cargando documento…</p>
+      </div>
+    )
+  }
+
+  if (notFound || !doc) {
+    return (
+      <div className="max-w-3xl mx-auto px-8 py-20 text-center">
+        <AlertCircle className="h-8 w-8 text-ink-400 mx-auto mb-4" />
+        <h2 className="text-h2 font-semibold text-ink-950 mb-2">Documento no encontrado</h2>
+        <p className="text-ink-500 mb-6">El código solicitado no existe o fue dado de baja.</p>
+        <Button onClick={() => navigate('/documentos')} variant="secondary">
+          Volver a la biblioteca
+        </Button>
+      </div>
+    )
+  }
+
+  const pendingApprovals = approvals.filter((a) => a.estado === 'pendiente').length
+
+  return (
+    <div className="max-w-[1440px] mx-auto px-8 py-8 animate-fade-in">
+      {/* Breadcrumb */}
+      <nav className="mb-4 flex items-center gap-2 text-sm text-ink-500">
+        <Link to="/documentos" className="hover:text-ink-950 transition-colors flex items-center gap-1.5">
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Documentos
+        </Link>
+        <span className="text-ink-300">/</span>
+        <span className="font-mono text-xs text-ink-600 tabular-nums">{doc.codigo}</span>
+      </nav>
+
+      {/* Header */}
+      <header className="pb-8 border-b border-ink-200 mb-8">
+        <div className="flex items-start justify-between gap-6">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 mb-3">
+              <span className="inline-flex items-center gap-1.5 px-2.5 h-6 rounded-sm bg-ink-100 text-ink-700 text-xs font-semibold uppercase tracking-wider">
+                <FileText className="h-3 w-3" />
+                {typeLabels[doc.tipo]}
+              </span>
+              <StatusPill status={doc.estado} />
+              {doc.confidencial && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 h-6 rounded-sm bg-ink-950 text-paper text-xs font-semibold uppercase tracking-wider">
+                  <Lock className="h-3 w-3" />
+                  Confidencial
+                </span>
+              )}
+            </div>
+            <h1 className="h-display text-h1 text-ink-950 tracking-tight text-balance max-w-3xl">
+              {doc.titulo}
+            </h1>
+            <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-ink-600">
+              <MetaInline icon={Building2} label="Área" value={doc.area} />
+              <MetaInline icon={User} label="Owner" value={doc.owner} />
+              <MetaInline icon={GitBranch} label="Versión" value={`v${doc.version}`} mono />
+              {doc.fechaVigencia && (
+                <MetaInline
+                  icon={Calendar}
+                  label="Vigente desde"
+                  value={formatDate(doc.fechaVigencia)}
+                  mono
+                />
+              )}
+            </dl>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Button variant="ghost" size="md" aria-label="Compartir">
+              <Share2 className="h-4 w-4" />
+            </Button>
+            <Button variant="ghost" size="md" aria-label="Imprimir">
+              <Printer className="h-4 w-4" />
+            </Button>
+            {versions[0] && (
+              <a
+                href={downloadUrl(doc.id, versions[0].id)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Button variant="secondary" leftIcon={<Download className="h-4 w-4" />}>
+                  Descargar
+                </Button>
+              </a>
+            )}
+            <Button leftIcon={<CheckCircle2 className="h-4 w-4" />}>
+              {doc.estado === 'pending' || doc.estado === 'review' || doc.estado === 'draft'
+                ? 'Aprobar'
+                : 'Nueva versión'}
+            </Button>
+            <Button variant="ghost" size="md" aria-label="Más acciones">
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <Tabs defaultValue="contenido">
+        <TabsList className="mb-6">
+          <TabsTrigger value="contenido">Contenido</TabsTrigger>
+          <TabsTrigger value="aprobaciones" badge={pendingApprovals > 0 ? pendingApprovals : undefined}>
+            Aprobaciones
+          </TabsTrigger>
+          <TabsTrigger value="versiones" badge={versions.length || undefined}>
+            Versiones
+          </TabsTrigger>
+          <TabsTrigger value="vinculos">Vínculos</TabsTrigger>
+          <TabsTrigger value="auditoria">Auditoría</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="contenido">
+          <div className="grid grid-cols-[1fr_320px] gap-8">
+            <DocumentViewer doc={doc} />
+            <MetadataPanel doc={doc} approvals={approvals} />
+          </div>
+        </TabsContent>
+
+        <TabsContent value="aprobaciones">
+          <ApprovalsView approvals={approvals} />
+        </TabsContent>
+
+        <TabsContent value="versiones">
+          <VersionsView versions={versions} currentVersion={doc.version} documentId={doc.id} />
+        </TabsContent>
+
+        <TabsContent value="vinculos">
+          <LinksView />
+        </TabsContent>
+
+        <TabsContent value="auditoria">
+          <AuditView doc={doc} approvals={approvals} versions={versions} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}
+
+function MetaInline({
+  icon: Icon,
+  label,
+  value,
+  mono,
+}: {
+  icon: typeof User
+  label: string
+  value: string
+  mono?: boolean
+}) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <Icon className="h-3.5 w-3.5 text-ink-400" />
+      <span className="text-ink-400 text-xs uppercase tracking-wider font-semibold">{label}</span>
+      <span className={cn('text-ink-800', mono && 'font-mono text-xs tabular-nums')}>{value}</span>
+    </div>
+  )
+}
+
+/* ========== Content viewer ========== */
+
+function DocumentViewer({ doc }: { doc: DocDetail }) {
+  return (
+    <article className="bg-paper-elevated border border-ink-200 rounded-md">
+      <div className="border-b border-ink-100 px-8 py-3 flex items-center justify-between text-xs text-ink-500">
+        <span className="font-mono tabular-nums">{doc.codigo} · v{doc.version}</span>
+        <span>Vista previa</span>
+      </div>
+
+      <div className="px-12 py-14 max-w-[720px] mx-auto">
+        <p className="text-xs uppercase tracking-[0.14em] text-ink-400 font-semibold mb-2">
+          {typeLabels[doc.tipo]} institucional
+        </p>
+        <h2 className="h-display text-[40px] leading-[1.15] text-ink-950 tracking-tight mb-6 text-balance">
+          {doc.titulo}
+        </h2>
+        {doc.observaciones ? (
+          <p className="text-sm text-ink-600 italic border-l-2 border-accent-700 pl-4 mb-10">
+            {doc.observaciones}
+          </p>
+        ) : (
+          <p className="text-sm text-ink-500 italic border-l-2 border-accent-700 pl-4 mb-10">
+            "Este documento establece los lineamientos, roles y controles aplicables al proceso
+            descripto, en cumplimiento del marco normativo del Banco Central de la República
+            Argentina y las políticas internas de la organización."
+          </p>
+        )}
+
+        <Section n="1" titulo="Alcance">
+          <p>
+            El presente documento aplica al ámbito de {doc.area.toLowerCase()}
+            {doc.proceso && (
+              <>
+                , específicamente al proceso de <em>{doc.proceso}</em>
+              </>
+            )}
+            {doc.subproceso && (
+              <>
+                {' ('}
+                {doc.subproceso}
+                {')'}
+              </>
+            )}
+            .
+          </p>
+        </Section>
+
+        <Section n="2" titulo="Contenido">
+          <p className="text-ink-500 italic">
+            La vista previa enriquecida del documento se mostrará acá cuando se integre el viewer
+            PDF/Word. Por ahora, podés descargar la versión vigente con el botón de arriba.
+          </p>
+        </Section>
+
+        <div className="mt-12 pt-8 border-t border-ink-100 flex items-center justify-between text-xs text-ink-400">
+          <span className="font-mono tabular-nums">Documento {doc.codigo}</span>
+          <span>
+            Última actualización: <time>{formatDateLong(doc.ultimaModificacion)}</time>
+          </span>
+        </div>
+      </div>
+    </article>
+  )
+}
+
+function Section({ n, titulo, children }: { n: string; titulo: string; children: React.ReactNode }) {
+  return (
+    <section className="mb-10">
+      <h3 className="flex items-baseline gap-3 mb-4">
+        <span className="h-display italic text-accent-700 text-[22px] leading-none">{n}.</span>
+        <span className="text-h3 font-semibold text-ink-950">{titulo}</span>
+      </h3>
+      <div className="prose-sm space-y-3 text-ink-700 [&_p]:leading-relaxed">{children}</div>
+    </section>
+  )
+}
+
+/* ========== Metadata sidebar ========== */
+
+function MetadataPanel({
+  doc,
+  approvals,
+}: {
+  doc: DocDetail
+  approvals: DocumentApprovalDto[]
+}) {
+  return (
+    <aside className="space-y-6">
+      <Panel titulo="Clasificación">
+        <MetaRow label="Macroproceso" value={doc.macroproceso ?? '—'} />
+        <MetaRow label="Proceso" value={doc.proceso ?? '—'} />
+        <MetaRow label="Subproceso" value={doc.subproceso ?? '—'} />
+        <MetaRow label="Área" value={doc.area} />
+      </Panel>
+
+      <Panel titulo="Control de vigencia">
+        <MetaRow
+          label="Aprobación"
+          value={doc.fechaAprobacion ? formatDate(doc.fechaAprobacion) : '—'}
+          mono
+        />
+        <MetaRow
+          label="Vigencia desde"
+          value={doc.fechaVigencia ? formatDate(doc.fechaVigencia) : '—'}
+          mono
+        />
+        <MetaRow
+          label="Próxima revisión"
+          value={doc.proximaRevision ? formatDate(doc.proximaRevision) : '—'}
+          mono
+        />
+      </Panel>
+
+      <Panel
+        titulo="Workflow de aprobación"
+        action={
+          approvals.length === 0 ? (
+            <span className="text-xs text-ink-400">sin enviar</span>
+          ) : null
+        }
+      >
+        {approvals.length === 0 ? (
+          <p className="text-xs text-ink-500 italic">
+            Este documento aún no fue enviado a revisión.
+          </p>
+        ) : (
+          <ul className="space-y-3">
+            {approvals.map((a) => (
+              <ApprovalRow key={a.id} approval={a} />
+            ))}
+          </ul>
+        )}
+      </Panel>
+    </aside>
+  )
+}
+
+function Panel({
+  titulo,
+  action,
+  children,
+}: {
+  titulo: string
+  action?: React.ReactNode
+  children: React.ReactNode
+}) {
+  return (
+    <div className="bg-paper-elevated border border-ink-200 rounded-md">
+      <div className="px-4 py-3 border-b border-ink-100 flex items-center justify-between">
+        <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-500">{titulo}</h4>
+        {action}
+      </div>
+      <div className="p-4 space-y-3">{children}</div>
+    </div>
+  )
+}
+
+function MetaRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="flex items-baseline gap-3">
+      <dt className="text-xs text-ink-500 w-28 shrink-0">{label}</dt>
+      <dd className={cn('text-sm text-ink-900 flex-1 text-right', mono && 'font-mono tabular-nums')}>
+        {value}
+      </dd>
+    </div>
+  )
+}
+
+function ApprovalRow({ approval }: { approval: DocumentApprovalDto }) {
+  const icon =
+    approval.estado === 'aprobado' ? (
+      <CheckCircle2 className="h-4 w-4 text-status-approved" />
+    ) : approval.estado === 'rechazado' ? (
+      <XCircle className="h-4 w-4 text-status-pending" />
+    ) : (
+      <Clock className="h-4 w-4 text-status-review" />
+    )
+
+  return (
+    <li className="flex items-start gap-3">
+      <span className="mt-0.5 shrink-0">{icon}</span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-ink-950">{approval.area}</p>
+        <p className="text-xs text-ink-500">
+          {approval.usuario ?? '—'}
+          {approval.fecha && (
+            <>
+              {' · '}
+              <time className="font-mono tabular-nums">{formatDate(approval.fecha)}</time>
+            </>
+          )}
+        </p>
+      </div>
+    </li>
+  )
+}
+
+/* ========== Approvals full view ========== */
+
+function ApprovalsView({ approvals }: { approvals: DocumentApprovalDto[] }) {
+  if (approvals.length === 0) {
+    return (
+      <div className="bg-paper-elevated border border-dashed border-ink-200 rounded-md p-10 text-center">
+        <Clock className="h-6 w-6 text-ink-400 mx-auto mb-3" />
+        <p className="text-ink-950 font-medium">Sin flujo activo</p>
+        <p className="text-sm text-ink-500 mt-1 max-w-sm mx-auto">
+          Este documento aún no fue enviado a revisión. Cuando se envíe, se listarán las áreas
+          aprobadoras y sus decisiones.
+        </p>
+      </div>
+    )
+  }
+  return (
+    <div className="bg-paper-elevated border border-ink-200 rounded-md overflow-hidden">
+      <div className="px-6 py-4 border-b border-ink-100 flex items-center justify-between">
+        <div>
+          <h3 className="text-h3 font-semibold text-ink-950">Flujo de aprobación</h3>
+          <p className="text-sm text-ink-500 mt-1">
+            Todas las áreas deben aprobar antes de publicar
+          </p>
+        </div>
+        <Button>Registrar decisión</Button>
+      </div>
+      <div className="divide-y divide-ink-100">
+        {approvals.map((a) => (
+          <div key={a.id} className="px-6 py-5 flex items-start gap-4">
+            <div
+              className={cn(
+                'mt-1 h-8 w-8 rounded-full flex items-center justify-center shrink-0',
+                a.estado === 'aprobado' && 'bg-status-approved-soft text-status-approved',
+                a.estado === 'rechazado' && 'bg-status-pending-soft text-status-pending',
+                a.estado === 'pendiente' && 'bg-status-review-soft text-status-review'
+              )}
+            >
+              {a.estado === 'aprobado' ? (
+                <CheckCircle2 className="h-4 w-4" />
+              ) : a.estado === 'rechazado' ? (
+                <XCircle className="h-4 w-4" />
+              ) : (
+                <Clock className="h-4 w-4" />
+              )}
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-semibold text-ink-950">{a.area}</p>
+                <span
+                  className={cn(
+                    'text-xs font-semibold uppercase tracking-wider',
+                    a.estado === 'aprobado' && 'text-status-approved',
+                    a.estado === 'rechazado' && 'text-status-pending',
+                    a.estado === 'pendiente' && 'text-status-review'
+                  )}
+                >
+                  {a.estado}
+                </span>
+              </div>
+              <p className="text-sm text-ink-600 mt-0.5">
+                {a.usuario ?? 'Sin asignar'}
+                {a.fecha && (
+                  <>
+                    {' · '}
+                    <time className="font-mono tabular-nums">{formatDateLong(a.fecha)}</time>
+                  </>
+                )}
+              </p>
+              {a.comentario && (
+                <div className="mt-3 flex gap-2 text-sm text-ink-700 border-l-2 border-ink-200 pl-3 italic">
+                  <MessageSquare className="h-3.5 w-3.5 text-ink-400 shrink-0 mt-1" />
+                  <p>{a.comentario}</p>
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/* ========== Versions ========== */
+
+function VersionsView({
+  versions,
+  currentVersion,
+  documentId,
+}: {
+  versions: DocumentVersionDto[]
+  currentVersion: string
+  documentId: string
+}) {
+  if (versions.length === 0) {
+    return (
+      <div className="bg-paper-elevated border border-dashed border-ink-200 rounded-md p-10 text-center">
+        <GitBranch className="h-6 w-6 text-ink-400 mx-auto mb-3" />
+        <p className="text-ink-950 font-medium">Sin versiones cargadas</p>
+        <p className="text-sm text-ink-500 mt-1 max-w-sm mx-auto">
+          Aún no se subió ningún archivo para este documento.
+        </p>
+      </div>
+    )
+  }
+  return (
+    <div className="bg-paper-elevated border border-ink-200 rounded-md overflow-hidden">
+      <div className="px-6 py-4 border-b border-ink-100">
+        <h3 className="text-h3 font-semibold text-ink-950">Historial de versiones</h3>
+        <p className="text-sm text-ink-500 mt-1">
+          Cada versión está archivada de forma inmutable.
+        </p>
+      </div>
+      <ol className="relative">
+        {versions.map((v, i) => {
+          const isCurrent = v.version === currentVersion
+          return (
+            <li
+              key={v.id}
+              className={cn(
+                'relative px-6 py-5 flex items-start gap-4',
+                i !== versions.length - 1 && 'border-b border-ink-100'
+              )}
+            >
+              <div className="relative pt-1">
+                <div
+                  className={cn(
+                    'h-3 w-3 rounded-full border-2',
+                    isCurrent
+                      ? 'bg-accent-700 border-accent-700'
+                      : 'bg-paper-elevated border-ink-300'
+                  )}
+                />
+                {i !== versions.length - 1 && (
+                  <div className="absolute left-1/2 top-4 w-px h-[calc(100%+12px)] bg-ink-200 -translate-x-1/2" />
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-baseline gap-3 mb-1">
+                  <span className="font-mono text-sm font-semibold text-ink-950 tabular-nums">
+                    v{v.version}
+                  </span>
+                  {isCurrent && (
+                    <span className="text-xs font-semibold uppercase tracking-wider text-accent-700 bg-accent-100 px-2 py-0.5 rounded">
+                      Vigente
+                    </span>
+                  )}
+                  <time className="text-xs text-ink-500 font-mono tabular-nums">
+                    {formatDateLong(v.fechaCreacion)}
+                  </time>
+                </div>
+                {v.comentario && (
+                  <p className="text-sm text-ink-700 mb-1">{v.comentario}</p>
+                )}
+                <p className="text-xs text-ink-500">por {v.creadoPor ?? 'sistema'}</p>
+              </div>
+              {v.urlArchivo && (
+                <a
+                  href={downloadUrl(documentId, v.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Button variant="ghost" size="sm" leftIcon={<Download className="h-3.5 w-3.5" />}>
+                    Descargar
+                  </Button>
+                </a>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
+}
+
+/* ========== Links ========== */
+
+function LinksView() {
+  return (
+    <div className="grid grid-cols-3 gap-4">
+      <div className="bg-paper-elevated border border-ink-200 rounded-md p-5">
+        <div className="flex items-center gap-2 mb-3">
+          <Users className="h-4 w-4 text-accent-700" />
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-500">
+            Roles vinculados
+          </h4>
+        </div>
+        <p className="text-xs text-ink-500 italic">
+          La vinculación rol↔documento se implementa en la Fase 4 (módulo de organigrama + capacitación).
+        </p>
+      </div>
+      <div className="bg-paper-elevated border border-ink-200 rounded-md p-5">
+        <div className="flex items-center gap-2 mb-3">
+          <Network className="h-4 w-4 text-accent-700" />
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-500">Procesos</h4>
+        </div>
+        <p className="text-xs text-ink-500 italic">Vista navegable en módulo de Procesos.</p>
+      </div>
+      <div className="bg-paper-elevated border border-ink-200 rounded-md p-5">
+        <div className="flex items-center gap-2 mb-3">
+          <LinkIcon className="h-4 w-4 text-accent-700" />
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-500">Documentos relacionados</h4>
+        </div>
+        <p className="text-xs text-ink-500 italic">Se generarán automáticamente por coincidencias de proceso y tags.</p>
+      </div>
+    </div>
+  )
+}
+
+/* ========== Audit ========== */
+
+function AuditView({
+  doc,
+  approvals,
+  versions,
+}: {
+  doc: DocDetail
+  approvals: DocumentApprovalDto[]
+  versions: DocumentVersionDto[]
+}) {
+  interface Event {
+    date: string
+    user: string
+    action: string
+    target: string
+  }
+  const events: Event[] = [
+    {
+      date: doc.fechaCreacion,
+      user: doc.owner,
+      action: 'Creó documento',
+      target: doc.codigo,
+    },
+    ...versions.map((v) => ({
+      date: v.fechaCreacion,
+      user: v.creadoPor ?? 'sistema',
+      action: 'Cargó versión',
+      target: `v${v.version}`,
+    })),
+    ...approvals
+      .filter((a) => a.fecha)
+      .map((a) => ({
+        date: a.fecha!,
+        user: a.usuario ?? 'sistema',
+        action: a.estado === 'aprobado' ? 'Aprobó documento' : a.estado === 'rechazado' ? 'Rechazó documento' : 'Acción',
+        target: a.area,
+      })),
+  ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+
+  return (
+    <div className="bg-paper-elevated border border-ink-200 rounded-md overflow-hidden">
+      <div className="px-6 py-4 border-b border-ink-100">
+        <h3 className="text-h3 font-semibold text-ink-950">Bitácora de auditoría</h3>
+        <p className="text-sm text-ink-500 mt-1">
+          Registro append-only. Exportable para auditorías BCRA.
+        </p>
+      </div>
+      {events.length === 0 ? (
+        <p className="px-6 py-8 text-center text-sm text-ink-500">Sin eventos registrados.</p>
+      ) : (
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-ink-100 bg-ink-50">
+              <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-ink-500 w-40">Fecha</th>
+              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-ink-500 w-40">Usuario</th>
+              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-ink-500">Acción</th>
+              <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-ink-500">Detalle</th>
+            </tr>
+          </thead>
+          <tbody>
+            {events.map((e, i) => (
+              <tr key={i} className="border-b border-ink-100 last:border-0">
+                <td className="px-6 py-3">
+                  <time className="font-mono text-xs text-ink-700 tabular-nums">
+                    {formatDate(e.date)}
+                  </time>
+                </td>
+                <td className="px-4 py-3 text-ink-800">{e.user}</td>
+                <td className="px-4 py-3 text-ink-950">{e.action}</td>
+                <td className="px-6 py-3 text-ink-600">{e.target}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  )
+}

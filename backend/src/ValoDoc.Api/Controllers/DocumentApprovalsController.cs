@@ -1,0 +1,130 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using ValoDoc.Api.Contracts;
+using ValoDoc.Domain.Entities;
+using ValoDoc.Domain.Enums;
+using ValoDoc.Infrastructure.Data;
+
+namespace ValoDoc.Api.Controllers;
+
+[ApiController]
+[Route("api/documentos/{documentId:guid}/approvals")]
+public class DocumentApprovalsController : ControllerBase
+{
+    private readonly ValoDocDbContext _db;
+    public DocumentApprovalsController(ValoDocDbContext db) => _db = db;
+
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<DocumentApprovalDto>>> List(Guid documentId, CancellationToken ct)
+    {
+        if (!await _db.Documents.AnyAsync(d => d.Id == documentId, ct)) return NotFound();
+
+        var items = await _db.DocumentApprovals
+            .AsNoTracking()
+            .Include(a => a.Area)
+            .Include(a => a.Usuario)
+            .Where(a => a.DocumentId == documentId)
+            .OrderBy(a => a.Orden)
+            .Select(a => new DocumentApprovalDto(
+                a.Id, a.DocumentId, a.AreaId, a.Area.Nombre,
+                a.UsuarioId, a.Usuario != null ? a.Usuario.Nombre : null,
+                a.Estado, a.Orden, a.Comentario, a.Fecha))
+            .ToListAsync(ct);
+
+        return Ok(items);
+    }
+
+    [HttpPost("{approvalId:guid}/decision")]
+    public async Task<ActionResult<DocumentApprovalDto>> Decide(
+        Guid documentId,
+        Guid approvalId,
+        [FromBody] RegisterApprovalRequest request,
+        CancellationToken ct)
+    {
+        var approval = await _db.DocumentApprovals
+            .Include(a => a.Document)
+            .Include(a => a.Area)
+            .Include(a => a.Usuario)
+            .FirstOrDefaultAsync(a => a.Id == approvalId && a.DocumentId == documentId, ct);
+
+        if (approval is null) return NotFound();
+        if (approval.Estado != ApprovalStatus.Pendiente)
+            return Conflict(new { error = "La aprobación ya fue registrada previamente" });
+
+        if (request.Decision == ApprovalStatus.Rechazado && string.IsNullOrWhiteSpace(request.Comentario))
+            return BadRequest(new { error = "El rechazo requiere un comentario" });
+
+        approval.Estado = request.Decision;
+        approval.Comentario = request.Comentario;
+        approval.Fecha = DateTimeOffset.UtcNow;
+
+        // Si todas las aprobaciones están aprobadas, el documento pasa a Approved.
+        var allApprovals = await _db.DocumentApprovals
+            .Where(a => a.DocumentId == documentId)
+            .ToListAsync(ct);
+        var anyRejected = allApprovals.Any(a => a.Id == approvalId ? request.Decision == ApprovalStatus.Rechazado : a.Estado == ApprovalStatus.Rechazado);
+        var allApproved = allApprovals.All(a => a.Id == approvalId ? request.Decision == ApprovalStatus.Aprobado : a.Estado == ApprovalStatus.Aprobado);
+
+        if (anyRejected)
+        {
+            approval.Document.Estado = DocumentStatus.Draft;
+        }
+        else if (allApproved)
+        {
+            approval.Document.Estado = DocumentStatus.Approved;
+            approval.Document.FechaAprobacion = DateTimeOffset.UtcNow;
+            if (approval.Document.FechaVigencia is null)
+                approval.Document.FechaVigencia = DateTimeOffset.UtcNow;
+        }
+
+        approval.Document.UltimaModificacion = DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new DocumentApprovalDto(
+            approval.Id, approval.DocumentId, approval.AreaId, approval.Area.Nombre,
+            approval.UsuarioId, approval.Usuario?.Nombre,
+            approval.Estado, approval.Orden, approval.Comentario, approval.Fecha));
+    }
+
+    [HttpPost("/api/documentos/{documentId:guid}/submit")]
+    public async Task<IActionResult> Submit(
+        Guid documentId,
+        [FromBody] SubmitForReviewRequest request,
+        CancellationToken ct)
+    {
+        var doc = await _db.Documents.FirstOrDefaultAsync(d => d.Id == documentId, ct);
+        if (doc is null) return NotFound();
+
+        if (doc.Estado != DocumentStatus.Draft && doc.Estado != DocumentStatus.Pending)
+            return Conflict(new { error = $"El documento está en estado {doc.Estado} y no puede enviarse a revisión" });
+
+        if (request.AreaIds.Count == 0)
+            return BadRequest(new { error = "Debe indicar al menos un área aprobadora" });
+
+        // Borrar aprobaciones previas pendientes para reemitir
+        var existing = await _db.DocumentApprovals
+            .Where(a => a.DocumentId == documentId)
+            .ToListAsync(ct);
+        _db.DocumentApprovals.RemoveRange(existing);
+
+        int orden = 0;
+        foreach (var areaId in request.AreaIds)
+        {
+            if (!await _db.Areas.AnyAsync(a => a.Id == areaId, ct)) continue;
+            _db.DocumentApprovals.Add(new DocumentApproval
+            {
+                Id = Guid.NewGuid(),
+                DocumentId = documentId,
+                AreaId = areaId,
+                Estado = ApprovalStatus.Pendiente,
+                Orden = request.Secuencial ? orden++ : 0,
+            });
+        }
+
+        doc.Estado = DocumentStatus.Review;
+        doc.UltimaModificacion = DateTimeOffset.UtcNow;
+
+        await _db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+}

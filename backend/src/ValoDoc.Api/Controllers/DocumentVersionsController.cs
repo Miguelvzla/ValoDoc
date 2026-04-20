@@ -1,0 +1,118 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using ValoDoc.Api.Contracts;
+using ValoDoc.Domain.Entities;
+using ValoDoc.Domain.Enums;
+using ValoDoc.Infrastructure.Data;
+using ValoDoc.Infrastructure.Storage;
+
+namespace ValoDoc.Api.Controllers;
+
+[ApiController]
+[Route("api/documentos/{documentId:guid}/versions")]
+public class DocumentVersionsController : ControllerBase
+{
+    private readonly ValoDocDbContext _db;
+    private readonly IFileStorage _storage;
+
+    public DocumentVersionsController(ValoDocDbContext db, IFileStorage storage)
+    {
+        _db = db;
+        _storage = storage;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<DocumentVersionDto>>> List(Guid documentId, CancellationToken ct)
+    {
+        if (!await _db.Documents.AnyAsync(d => d.Id == documentId, ct))
+            return NotFound();
+
+        var versions = await _db.DocumentVersions
+            .AsNoTracking()
+            .Where(v => v.DocumentId == documentId)
+            .OrderByDescending(v => v.FechaCreacion)
+            .Select(v => new DocumentVersionDto(
+                v.Id, v.DocumentId, v.Version, v.Comentario,
+                v.Estado, v.UrlArchivo, v.CreadoPor, v.FechaCreacion))
+            .ToListAsync(ct);
+
+        return Ok(versions);
+    }
+
+    [HttpPost]
+    [RequestSizeLimit(52_428_800)] // 50 MB
+    [RequestFormLimits(MultipartBodyLengthLimit = 52_428_800)]
+    public async Task<ActionResult<DocumentVersionDto>> Upload(
+        Guid documentId,
+        [FromForm] IFormFile file,
+        [FromForm] string version,
+        [FromForm] string? comentario,
+        CancellationToken ct)
+    {
+        var doc = await _db.Documents.FirstOrDefaultAsync(d => d.Id == documentId, ct);
+        if (doc is null) return NotFound();
+
+        if (file is null || file.Length == 0) return BadRequest(new { error = "Archivo vacío" });
+        if (string.IsNullOrWhiteSpace(version)) return BadRequest(new { error = "Versión requerida" });
+
+        if (await _db.DocumentVersions.AnyAsync(v => v.DocumentId == documentId && v.Version == version, ct))
+            return Conflict(new { error = $"Ya existe la versión {version} para este documento" });
+
+        string storageKey;
+        await using (var stream = file.OpenReadStream())
+        {
+            storageKey = await _storage.SaveAsync(stream, file.FileName, $"documents/{documentId}", ct);
+        }
+
+        var versionEntity = new DocumentVersion
+        {
+            Id = Guid.NewGuid(),
+            DocumentId = documentId,
+            Version = version.Trim(),
+            Comentario = comentario,
+            Estado = DocumentStatus.Draft,
+            UrlArchivo = storageKey,
+            CreadoPor = HttpContext.User?.Identity?.Name ?? "system",
+            FechaCreacion = DateTimeOffset.UtcNow,
+        };
+
+        _db.DocumentVersions.Add(versionEntity);
+
+        // Si no hay versiones previas, esta pasa a ser la vigente
+        var hasPrior = await _db.DocumentVersions.AnyAsync(v => v.DocumentId == documentId, ct);
+        if (!hasPrior)
+        {
+            doc.VersionActual = versionEntity.Version;
+            doc.UrlArchivo = storageKey;
+        }
+        doc.UltimaModificacion = DateTimeOffset.UtcNow;
+
+        await _db.SaveChangesAsync(ct);
+
+        return CreatedAtAction(nameof(List), new { documentId },
+            new DocumentVersionDto(
+                versionEntity.Id, documentId, versionEntity.Version, versionEntity.Comentario,
+                versionEntity.Estado, versionEntity.UrlArchivo, versionEntity.CreadoPor, versionEntity.FechaCreacion));
+    }
+
+    [HttpGet("{versionId:guid}/file")]
+    public async Task<IActionResult> Download(Guid documentId, Guid versionId, CancellationToken ct)
+    {
+        var version = await _db.DocumentVersions
+            .AsNoTracking()
+            .FirstOrDefaultAsync(v => v.Id == versionId && v.DocumentId == documentId, ct);
+
+        if (version is null || string.IsNullOrEmpty(version.UrlArchivo)) return NotFound();
+
+        try
+        {
+            var info = await _storage.GetInfoAsync(version.UrlArchivo, ct);
+            var stream = await _storage.OpenReadAsync(version.UrlArchivo, ct);
+            return File(stream, info.ContentType, info.OriginalFileName);
+        }
+        catch (FileNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+}
