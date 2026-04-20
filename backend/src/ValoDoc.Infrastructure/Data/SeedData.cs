@@ -10,7 +10,18 @@ public static class SeedData
     {
         await db.Database.MigrateAsync(ct);
 
-        if (await db.Documents.AnyAsync(ct)) return;
+        if (!await db.Documents.AnyAsync(ct))
+        {
+            await SeedDocumentsAsync(db, ct);
+        }
+        if (!await db.Roles.AnyAsync(ct))
+        {
+            await SeedRolesAsync(db, ct);
+        }
+    }
+
+    private static async Task SeedDocumentsAsync(ValoDocDbContext db, CancellationToken ct)
+    {
 
         // ---- Areas ----
         var areas = new[]
@@ -201,6 +212,65 @@ public static class SeedData
         };
 
         db.Documents.AddRange(docs);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static async Task SeedRolesAsync(ValoDocDbContext db, CancellationToken ct)
+    {
+        var areas = await db.Areas.ToListAsync(ct);
+        var users = await db.Users.ToListAsync(ct);
+        var docs = await db.Documents.ToListAsync(ct);
+        Area findArea(string n) => areas.First(a => a.Nombre == n);
+
+        var rolAdminSistemas = new Role { Id = Guid.NewGuid(), Nombre = "Administrador de sistemas", Descripcion = "Responsable técnico del core bancario y sistemas de soporte", AreaId = findArea("Tecnología").Id };
+        var rolOficial = new Role { Id = Guid.NewGuid(), Nombre = "Oficial de cuenta", Descripcion = "Primera línea de atención comercial y análisis crediticio inicial", AreaId = findArea("Operaciones").Id };
+        var rolAnalistaRiesgo = new Role { Id = Guid.NewGuid(), Nombre = "Analista de riesgo", Descripcion = "Evaluación crediticia y análisis de cartera", AreaId = findArea("Riesgo de Crédito").Id };
+        var rolAnalistaCumplimiento = new Role { Id = Guid.NewGuid(), Nombre = "Analista de cumplimiento", Descripcion = "Monitoreo PLA/FT y reporte a UIF", AreaId = findArea("Cumplimiento").Id };
+        var rolGerente = new Role { Id = Guid.NewGuid(), Nombre = "Gerente", Descripcion = "Nivel de autorización gerencial sobre operaciones y políticas", AreaId = null };
+        var rolAuditor = new Role { Id = Guid.NewGuid(), Nombre = "Auditor interno", Descripcion = "Evaluación independiente de controles y cumplimiento normativo", AreaId = findArea("Auditoría Interna").Id };
+
+        db.Roles.AddRange(rolAdminSistemas, rolOficial, rolAnalistaRiesgo, rolAnalistaCumplimiento, rolGerente, rolAuditor);
+
+        // Asignar roles a usuarios
+        User findUser(string email) => users.First(u => u.Email == email);
+        var userAssignments = new[]
+        {
+            (findUser("miguel.ruggeri@valo.bank").Id, rolAdminSistemas.Id),
+            (findUser("l.pereyra@valo.bank").Id, rolAdminSistemas.Id),
+            (findUser("m.fernandez@valo.bank").Id, rolAnalistaRiesgo.Id),
+            (findUser("j.alvarez@valo.bank").Id, rolAnalistaCumplimiento.Id),
+            (findUser("c.romero@valo.bank").Id, rolOficial.Id),
+        };
+        foreach (var (uid, rid) in userAssignments)
+        {
+            db.UserRoles.Add(new UserRole { UserId = uid, RoleId = rid });
+        }
+
+        // Asignar documentos a roles (capacitación obligatoria)
+        Document findDoc(string codigo) => docs.First(d => d.Codigo == codigo);
+        var docAssignments = new[]
+        {
+            // Admin de sistemas debe leer el manual del core
+            (findDoc("MAN-TEC-045").Id, rolAdminSistemas.Id),
+            // Onboarding: obligatorio para todos los roles
+            (findDoc("INS-RH-029").Id, rolAdminSistemas.Id),
+            (findDoc("INS-RH-029").Id, rolOficial.Id),
+            (findDoc("INS-RH-029").Id, rolAnalistaRiesgo.Id),
+            (findDoc("INS-RH-029").Id, rolAnalistaCumplimiento.Id),
+            (findDoc("INS-RH-029").Id, rolGerente.Id),
+            (findDoc("INS-RH-029").Id, rolAuditor.Id),
+            // Procedimiento de crédito: para oficial y analista de riesgo
+            (findDoc("PRO-CRED-001").Id, rolOficial.Id),
+            (findDoc("PRO-CRED-001").Id, rolAnalistaRiesgo.Id),
+            // Política PLA: para cumplimiento y auditoría
+            (findDoc("POL-COMP-014").Id, rolAnalistaCumplimiento.Id),
+            (findDoc("POL-COMP-014").Id, rolAuditor.Id),
+        };
+        foreach (var (did, rid) in docAssignments)
+        {
+            db.DocumentRoles.Add(new DocumentRole { DocumentId = did, RoleId = rid, Obligatorio = true });
+        }
+
         await db.SaveChangesAsync(ct);
     }
 }

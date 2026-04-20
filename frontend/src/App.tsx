@@ -7,6 +7,8 @@ import { DocumentDetail } from '@/pages/DocumentDetail'
 import { NewDocument } from '@/pages/NewDocument'
 import { Inbox } from '@/pages/Inbox'
 import { Assistant } from '@/pages/Assistant'
+import { Training } from '@/pages/Training'
+import { Organigrama } from '@/pages/Organigrama'
 import { Login } from '@/pages/Login'
 import { Placeholder } from '@/pages/Placeholder'
 
@@ -31,24 +33,8 @@ function App() {
               />
             }
           />
-          <Route
-            path="capacitacion"
-            element={
-              <Placeholder
-                title="Capacitación por rol"
-                description="Asignación automática de documentación obligatoria por rol, con seguimiento de avance. En desarrollo."
-              />
-            }
-          />
-          <Route
-            path="organigrama"
-            element={
-              <Placeholder
-                title="Organigrama institucional"
-                description="Jerarquía de áreas y roles vinculada al Manual de Funciones. En desarrollo."
-              />
-            }
-          />
+          <Route path="capacitacion" element={<Training />} />
+          <Route path="organigrama" element={<Organigrama />} />
           <Route
             path="auditoria"
             element={

@@ -16,6 +16,10 @@ public class ValoDocDbContext : DbContext
     public DbSet<Proceso> Procesos => Set<Proceso>();
     public DbSet<Subproceso> Subprocesos => Set<Subproceso>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<UserRole> UserRoles => Set<UserRole>();
+    public DbSet<DocumentRole> DocumentRoles => Set<DocumentRole>();
+    public DbSet<TrainingProgress> TrainingProgress => Set<TrainingProgress>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -121,6 +125,57 @@ public class ValoDocDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(x => x.DocumentId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<Role>(e =>
+        {
+            e.Property(x => x.Nombre).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Descripcion).HasMaxLength(500);
+            e.HasIndex(x => x.Nombre).IsUnique();
+            e.HasOne(x => x.Area)
+                .WithMany()
+                .HasForeignKey(x => x.AreaId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<UserRole>(e =>
+        {
+            e.HasKey(x => new { x.UserId, x.RoleId });
+            e.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Role)
+                .WithMany(r => r.UserRoles)
+                .HasForeignKey(x => x.RoleId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DocumentRole>(e =>
+        {
+            e.HasKey(x => new { x.DocumentId, x.RoleId });
+            e.HasOne(x => x.Document)
+                .WithMany()
+                .HasForeignKey(x => x.DocumentId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Role)
+                .WithMany(r => r.DocumentRoles)
+                .HasForeignKey(x => x.RoleId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TrainingProgress>(e =>
+        {
+            e.Property(x => x.VersionLeida).HasMaxLength(20).IsRequired();
+            e.HasIndex(x => new { x.UserId, x.DocumentId }).IsUnique();
+            e.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Document)
+                .WithMany()
+                .HasForeignKey(x => x.DocumentId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

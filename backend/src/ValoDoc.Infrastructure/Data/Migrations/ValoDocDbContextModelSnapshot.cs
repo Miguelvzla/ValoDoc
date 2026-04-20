@@ -182,6 +182,24 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.ToTable("DocumentApprovals");
                 });
 
+            modelBuilder.Entity("ValoDoc.Domain.Entities.DocumentRole", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Obligatorio")
+                        .HasColumnType("bit");
+
+                    b.HasKey("DocumentId", "RoleId");
+
+                    b.HasIndex("RoleId");
+
+                    b.ToTable("DocumentRoles");
+                });
+
             modelBuilder.Entity("ValoDoc.Domain.Entities.DocumentVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -305,6 +323,34 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.ToTable("Procesos");
                 });
 
+            modelBuilder.Entity("ValoDoc.Domain.Entities.Role", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AreaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Descripcion")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AreaId");
+
+                    b.HasIndex("Nombre")
+                        .IsUnique();
+
+                    b.ToTable("Roles");
+                });
+
             modelBuilder.Entity("ValoDoc.Domain.Entities.Subproceso", b =>
                 {
                     b.Property<Guid>("Id")
@@ -324,6 +370,36 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.HasIndex("ProcesoId");
 
                     b.ToTable("Subprocesos");
+                });
+
+            modelBuilder.Entity("ValoDoc.Domain.Entities.TrainingProgress", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("VersionLeida")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTimeOffset>("VisualizadoEn")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId");
+
+                    b.HasIndex("UserId", "DocumentId")
+                        .IsUnique();
+
+                    b.ToTable("TrainingProgress");
                 });
 
             modelBuilder.Entity("ValoDoc.Domain.Entities.User", b =>
@@ -353,6 +429,24 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("ValoDoc.Domain.Entities.UserRole", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AsignadoEn")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("UserId", "RoleId");
+
+                    b.HasIndex("RoleId");
+
+                    b.ToTable("UserRoles");
                 });
 
             modelBuilder.Entity("ValoDoc.Domain.Entities.Area", b =>
@@ -431,6 +525,25 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.Navigation("Usuario");
                 });
 
+            modelBuilder.Entity("ValoDoc.Domain.Entities.DocumentRole", b =>
+                {
+                    b.HasOne("ValoDoc.Domain.Entities.Document", "Document")
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ValoDoc.Domain.Entities.Role", "Role")
+                        .WithMany("DocumentRoles")
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+
+                    b.Navigation("Role");
+                });
+
             modelBuilder.Entity("ValoDoc.Domain.Entities.DocumentVersion", b =>
                 {
                     b.HasOne("ValoDoc.Domain.Entities.Document", "Document")
@@ -471,6 +584,16 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.Navigation("Macroproceso");
                 });
 
+            modelBuilder.Entity("ValoDoc.Domain.Entities.Role", b =>
+                {
+                    b.HasOne("ValoDoc.Domain.Entities.Area", "Area")
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Area");
+                });
+
             modelBuilder.Entity("ValoDoc.Domain.Entities.Subproceso", b =>
                 {
                     b.HasOne("ValoDoc.Domain.Entities.Proceso", "Proceso")
@@ -482,6 +605,25 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.Navigation("Proceso");
                 });
 
+            modelBuilder.Entity("ValoDoc.Domain.Entities.TrainingProgress", b =>
+                {
+                    b.HasOne("ValoDoc.Domain.Entities.Document", "Document")
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ValoDoc.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("ValoDoc.Domain.Entities.User", b =>
                 {
                     b.HasOne("ValoDoc.Domain.Entities.Area", "Area")
@@ -490,6 +632,25 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Area");
+                });
+
+            modelBuilder.Entity("ValoDoc.Domain.Entities.UserRole", b =>
+                {
+                    b.HasOne("ValoDoc.Domain.Entities.Role", "Role")
+                        .WithMany("UserRoles")
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ValoDoc.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Role");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("ValoDoc.Domain.Entities.Area", b =>
@@ -514,6 +675,13 @@ namespace ValoDoc.Infrastructure.Data.Migrations
             modelBuilder.Entity("ValoDoc.Domain.Entities.Proceso", b =>
                 {
                     b.Navigation("Subprocesos");
+                });
+
+            modelBuilder.Entity("ValoDoc.Domain.Entities.Role", b =>
+                {
+                    b.Navigation("DocumentRoles");
+
+                    b.Navigation("UserRoles");
                 });
 #pragma warning restore 612, 618
         }
