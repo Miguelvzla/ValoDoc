@@ -38,6 +38,7 @@ import {
   type Role,
 } from '@/api/admin'
 import { Award, Pencil, X, Check } from 'lucide-react'
+import { FilePreview } from '@/components/viewer/FilePreview'
 
 export function DocumentDetail() {
   const { id } = useParams()
@@ -184,7 +185,10 @@ export function DocumentDetail() {
 
         <TabsContent value="contenido">
           <div className="grid grid-cols-[1fr_320px] gap-8">
-            <DocumentViewer doc={doc} />
+            <div className="space-y-6">
+              <FilePreview documentId={doc.id} version={versions[0] ?? null} />
+              <DocumentViewer doc={doc} />
+            </div>
             <MetadataPanel doc={doc} approvals={approvals} />
           </div>
         </TabsContent>

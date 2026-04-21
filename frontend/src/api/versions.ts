@@ -44,3 +44,20 @@ export function downloadUrl(documentId: string, versionId: string) {
   const base = import.meta.env.VITE_API_URL ?? 'http://localhost:5237'
   return `${base}/api/documentos/${documentId}/versions/${versionId}/file`
 }
+
+export function inlineUrl(documentId: string, versionId: string) {
+  return `${downloadUrl(documentId, versionId)}?inline=true`
+}
+
+/** Mime/extension detection from filename or explicit content type */
+export type PreviewKind = 'pdf' | 'image' | 'text' | 'office' | 'unknown'
+
+export function detectPreviewKind(fileName: string | null | undefined): PreviewKind {
+  if (!fileName) return 'unknown'
+  const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
+  if (ext === 'pdf') return 'pdf'
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) return 'image'
+  if (['txt', 'md', 'csv', 'log', 'json', 'xml'].includes(ext)) return 'text'
+  if (['doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'vsdx'].includes(ext)) return 'office'
+  return 'unknown'
+}

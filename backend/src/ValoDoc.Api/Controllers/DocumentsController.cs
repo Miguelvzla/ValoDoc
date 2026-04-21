@@ -36,9 +36,21 @@ public class DocumentsController : ControllerBase
         if (!string.IsNullOrWhiteSpace(query))
         {
             var term = query.Trim();
-            q = q.Where(d =>
-                EF.Functions.Like(d.Titulo, $"%{term}%") ||
-                EF.Functions.Like(d.Codigo, $"%{term}%"));
+            if (SeedData.HasFullTextSearch)
+            {
+                // FTS: busca por término con stemming en Titulo + Observaciones,
+                // además de LIKE en Código (FTS no indexa códigos cortos bien)
+                q = q.Where(d =>
+                    EF.Functions.Contains(d.Titulo, term) ||
+                    (d.Observaciones != null && EF.Functions.Contains(d.Observaciones, term)) ||
+                    EF.Functions.Like(d.Codigo, $"%{term}%"));
+            }
+            else
+            {
+                q = q.Where(d =>
+                    EF.Functions.Like(d.Titulo, $"%{term}%") ||
+                    EF.Functions.Like(d.Codigo, $"%{term}%"));
+            }
         }
         if (estado.HasValue) q = q.Where(d => d.Estado == estado.Value);
         if (tipo.HasValue) q = q.Where(d => d.Tipo == tipo.Value);

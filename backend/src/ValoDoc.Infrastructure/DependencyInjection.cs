@@ -34,8 +34,10 @@ public static class DependencyInjection
             services.AddSingleton<IFileStorage, LocalFileStorage>();
         }
 
-        // OCR stub (reemplazar por AzureDocumentIntelligenceOcrService en prod)
-        services.AddSingleton<IOcrService, StubOcrService>();
+        // OCR: PdfPig para PDFs con capa de texto, stub para el resto.
+        // En prod se reemplaza por TesseractOcrService o AzureDocIntelligenceOcrService
+        // para procesar PDFs escaneados + imágenes.
+        services.AddSingleton<IOcrService, PdfPigOcrService>();
 
         return services;
     }

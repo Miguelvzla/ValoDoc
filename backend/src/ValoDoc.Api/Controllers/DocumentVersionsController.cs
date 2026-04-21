@@ -96,7 +96,11 @@ public class DocumentVersionsController : ControllerBase
     }
 
     [HttpGet("{versionId:guid}/file")]
-    public async Task<IActionResult> Download(Guid documentId, Guid versionId, CancellationToken ct)
+    public async Task<IActionResult> Download(
+        Guid documentId,
+        Guid versionId,
+        [FromQuery] bool inline = false,
+        CancellationToken ct = default)
     {
         var version = await _db.DocumentVersions
             .AsNoTracking()
@@ -108,6 +112,14 @@ public class DocumentVersionsController : ControllerBase
         {
             var info = await _storage.GetInfoAsync(version.UrlArchivo, ct);
             var stream = await _storage.OpenReadAsync(version.UrlArchivo, ct);
+            // inline=true → el browser muestra el archivo dentro del tab/iframe
+            // en vez de descargarlo (Content-Disposition: inline)
+            if (inline)
+            {
+                Response.Headers.ContentDisposition =
+                    $"inline; filename=\"{info.OriginalFileName}\"";
+                return File(stream, info.ContentType);
+            }
             return File(stream, info.ContentType, info.OriginalFileName);
         }
         catch (FileNotFoundException)

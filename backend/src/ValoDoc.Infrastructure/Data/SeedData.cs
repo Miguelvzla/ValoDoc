@@ -6,6 +6,12 @@ namespace ValoDoc.Infrastructure.Data;
 
 public static class SeedData
 {
+    /// <summary>
+    /// True si el Full-Text Search de SQL Server está instalado y el índice fue creado.
+    /// Permite a los controllers switchear de LIKE a CONTAINS/FREETEXT.
+    /// </summary>
+    public static bool HasFullTextSearch { get; private set; }
+
     public static async Task SeedAsync(ValoDocDbContext db, CancellationToken ct = default)
     {
         await db.Database.MigrateAsync(ct);
@@ -17,6 +23,53 @@ public static class SeedData
         if (!await db.Roles.AnyAsync(ct))
         {
             await SeedRolesAsync(db, ct);
+        }
+
+        await SetupFullTextSearchAsync(db, ct);
+    }
+
+    private static async Task SetupFullTextSearchAsync(ValoDocDbContext db, CancellationToken ct)
+    {
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(@"
+IF (SERVERPROPERTY('IsFullTextInstalled') = 1)
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM sys.fulltext_catalogs WHERE name = N'ValoDocCatalog')
+        EXEC sp_executesql N'CREATE FULLTEXT CATALOG ValoDocCatalog';
+
+    IF NOT EXISTS (SELECT 1 FROM sys.fulltext_indexes WHERE object_id = OBJECT_ID(N'Documents'))
+    BEGIN
+        DECLARE @pkName sysname = (
+            SELECT TOP 1 name FROM sys.indexes
+            WHERE object_id = OBJECT_ID(N'Documents') AND is_primary_key = 1
+        );
+        IF (@pkName IS NOT NULL)
+        BEGIN
+            DECLARE @sql nvarchar(max) = N'CREATE FULLTEXT INDEX ON [Documents]('
+                + N'[Titulo] LANGUAGE 3082, '
+                + N'[Observaciones] LANGUAGE 3082) '
+                + N'KEY INDEX ' + QUOTENAME(@pkName)
+                + N' ON ValoDocCatalog '
+                + N'WITH CHANGE_TRACKING AUTO';
+            EXEC sp_executesql @sql;
+        END
+    END
+END", ct);
+
+            var connection = db.Database.GetDbConnection();
+            if (connection.State != System.Data.ConnectionState.Open)
+                await connection.OpenAsync(ct);
+            await using var command = connection.CreateCommand();
+            command.CommandText = @"
+SELECT CAST(COUNT(*) AS INT) FROM sys.fulltext_indexes
+WHERE object_id = OBJECT_ID(N'Documents')";
+            var result = await command.ExecuteScalarAsync(ct);
+            HasFullTextSearch = Convert.ToInt32(result) > 0;
+        }
+        catch
+        {
+            HasFullTextSearch = false;
         }
     }
 
