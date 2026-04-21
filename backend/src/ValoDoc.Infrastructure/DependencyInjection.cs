@@ -22,7 +22,16 @@ public static class DependencyInjection
                 sql.EnableRetryOnFailure(3);
             }));
 
-        services.AddSingleton<IFileStorage, LocalFileStorage>();
+        // Switch por config: Storage:Provider = "S3" → MinIO/AWS, else Local
+        var storageProvider = configuration["Storage:Provider"] ?? "Local";
+        if (string.Equals(storageProvider, "S3", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<IFileStorage, S3FileStorage>();
+        }
+        else
+        {
+            services.AddSingleton<IFileStorage, LocalFileStorage>();
+        }
 
         return services;
     }
