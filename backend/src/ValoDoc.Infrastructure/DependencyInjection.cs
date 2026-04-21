@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using ValoDoc.Infrastructure.Data;
+using ValoDoc.Infrastructure.Ocr;
 using ValoDoc.Infrastructure.Storage;
 
 namespace ValoDoc.Infrastructure;
@@ -32,6 +33,9 @@ public static class DependencyInjection
         {
             services.AddSingleton<IFileStorage, LocalFileStorage>();
         }
+
+        // OCR stub (reemplazar por AzureDocumentIntelligenceOcrService en prod)
+        services.AddSingleton<IOcrService, StubOcrService>();
 
         return services;
     }
