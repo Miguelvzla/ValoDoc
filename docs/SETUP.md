@@ -22,6 +22,18 @@ Clonado el repo, los puertos usados son:
 | 9011 | MinIO Console |
 | 5341 | Seq (logs estructurados) |
 
+### OCR
+
+Tesseract corre embebido en el backend (NuGet `Tesseract` 5.2) con los trained data en
+`backend/src/ValoDoc.Api/tessdata/`. Soporta español + inglés por default.
+
+- `Ocr:Provider = "tesseract"` (default) — imágenes con OCR real + PDFs con capa de texto
+- `Ocr:Provider = "pdfpig"` — solo PDFs, imágenes como placeholder
+- `Ocr:Provider = "stub"` — placeholders en todo (no requiere tessdata)
+
+Para agregar más idiomas descargá el `.traineddata` correspondiente de
+https://github.com/tesseract-ocr/tessdata_fast y configurá `Ocr:Language = "spa+eng+deu"`.
+
 ## 1. Levantar infraestructura Docker
 
 ```bash

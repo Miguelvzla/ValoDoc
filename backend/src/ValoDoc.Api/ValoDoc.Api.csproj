@@ -24,4 +24,10 @@
     <ProjectReference Include="..\ValoDoc.Domain\ValoDoc.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="tessdata\*.traineddata">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>

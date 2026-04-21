@@ -34,10 +34,23 @@ public static class DependencyInjection
             services.AddSingleton<IFileStorage, LocalFileStorage>();
         }
 
-        // OCR: PdfPig para PDFs con capa de texto, stub para el resto.
-        // En prod se reemplaza por TesseractOcrService o AzureDocIntelligenceOcrService
-        // para procesar PDFs escaneados + imágenes.
-        services.AddSingleton<IOcrService, PdfPigOcrService>();
+        // OCR: Tesseract + PdfPig real. Switch por config Ocr:Provider:
+        //   "tesseract" (default) → OCR real de imágenes + PDFs con texto
+        //   "pdfpig"              → solo PDFs con texto, imágenes = placeholder
+        //   "stub"                → placeholders en todo (no requiere tessdata)
+        var ocrProvider = configuration["Ocr:Provider"] ?? "tesseract";
+        if (string.Equals(ocrProvider, "tesseract", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<IOcrService, TesseractOcrService>();
+        }
+        else if (string.Equals(ocrProvider, "pdfpig", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<IOcrService, PdfPigOcrService>();
+        }
+        else
+        {
+            services.AddSingleton<IOcrService, StubOcrService>();
+        }
 
         return services;
     }
