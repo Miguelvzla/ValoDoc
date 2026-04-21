@@ -22,7 +22,22 @@ public class CurrentUserResolver
 
     public async Task<User?> GetAsync(CancellationToken ct = default)
     {
-        var email = _http.HttpContext?.Request.Headers["X-User-Email"].FirstOrDefault() ?? DefaultEmail;
+        var ctx = _http.HttpContext;
+        string? email = null;
+
+        // 1. Si hay JWT validado por Keycloak, usamos sus claims
+        if (ctx?.User?.Identity?.IsAuthenticated == true)
+        {
+            email = ctx.User.FindFirst("email")?.Value
+                ?? ctx.User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value;
+        }
+
+        // 2. Fallback: header X-User-Email (modo dev / mock)
+        email ??= ctx?.Request.Headers["X-User-Email"].FirstOrDefault();
+
+        // 3. Último fallback: usuario por defecto
+        email ??= DefaultEmail;
+
         return await _db.Users.Include(u => u.Area).FirstOrDefaultAsync(u => u.Email == email, ct);
     }
 }

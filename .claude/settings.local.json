@@ -61,7 +61,15 @@
       "Bash(gh api *)",
       "Bash(taskkill //F //PID 10736)",
       "Bash(curl -s -X POST http://localhost:5237/api/ai/chat -H \"Content-Type: application/json\" -d '{\"question\":\"¿Qué procedimiento se aplica para abrir una cuenta?\"}')",
-      "Bash(curl *)"
+      "Bash(curl *)",
+      "Bash(taskkill //F //PID 25352)",
+      "Bash(taskkill //F //PID 22304)",
+      "Bash(taskkill //F //IM ValoDoc.Api.exe)",
+      "Bash(docker --version)",
+      "Bash(docker compose *)",
+      "Bash(awk '{print $2}')",
+      "Bash(netstat -ano)",
+      "Bash(taskkill //F //PID 8612)"
     ]
   }
 }

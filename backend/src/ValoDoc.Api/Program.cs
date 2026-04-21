@@ -23,6 +23,25 @@ builder.Services.AddValoDocInfrastructure(builder.Configuration);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ValoDoc.Api.Services.CurrentUserResolver>();
 
+// ---- Autenticación ----
+// Si Keycloak:Authority está configurado, validamos JWT contra Keycloak.
+// Si no, modo mock: controllers resuelven usuario por header X-User-Email.
+var keycloakAuthority = builder.Configuration["Keycloak:Authority"];
+if (!string.IsNullOrWhiteSpace(keycloakAuthority))
+{
+    builder.Services
+        .AddAuthentication(Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)
+        .AddJwtBearer(options =>
+        {
+            options.Authority = keycloakAuthority;
+            options.RequireHttpsMetadata = false; // dev / localhost
+            options.TokenValidationParameters.ValidateAudience = false; // Keycloak usa "account" por defecto
+            options.TokenValidationParameters.NameClaimType = "preferred_username";
+            options.TokenValidationParameters.RoleClaimType = "realm_access.roles";
+        });
+    builder.Services.AddAuthorization();
+}
+
 // AI service — Claude si hay API key, mock si no
 var anthropicKey = builder.Configuration["Anthropic:ApiKey"];
 if (!string.IsNullOrWhiteSpace(anthropicKey))
@@ -52,6 +71,10 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors(CorsPolicyName);
+if (!string.IsNullOrWhiteSpace(keycloakAuthority))
+{
+    app.UseAuthentication();
+}
 app.UseAuthorization();
 app.MapControllers();
 

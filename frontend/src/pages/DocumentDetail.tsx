@@ -30,6 +30,14 @@ import { formatDate, formatDateLong, cn } from '@/lib/utils'
 import { getDocument, type DocumentDetail as DocDetail } from '@/api/documents'
 import { listVersions, downloadUrl, type DocumentVersionDto } from '@/api/versions'
 import { listApprovals, type DocumentApprovalDto } from '@/api/approvals'
+import {
+  getDocumentRoles,
+  setDocumentRoles,
+  listRoles,
+  type DocumentRoleAssignment,
+  type Role,
+} from '@/api/admin'
+import { Award, Pencil, X, Check } from 'lucide-react'
 
 export function DocumentDetail() {
   const { id } = useParams()
@@ -190,7 +198,7 @@ export function DocumentDetail() {
         </TabsContent>
 
         <TabsContent value="vinculos">
-          <LinksView />
+          <LinksView documentId={doc.id} />
         </TabsContent>
 
         <TabsContent value="auditoria">
@@ -595,33 +603,255 @@ function VersionsView({
 
 /* ========== Links ========== */
 
-function LinksView() {
+function LinksView({ documentId }: { documentId: string }) {
+  const [assignments, setAssignments] = useState<DocumentRoleAssignment[]>([])
+  const [allRoles, setAllRoles] = useState<Role[]>([])
+  const [loading, setLoading] = useState(true)
+  const [editing, setEditing] = useState(false)
+
+  const reload = async () => {
+    try {
+      const [a, r] = await Promise.all([getDocumentRoles(documentId), listRoles()])
+      setAssignments(a)
+      setAllRoles(r)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { reload() }, [documentId])
+
   return (
-    <div className="grid grid-cols-3 gap-4">
+    <div className="grid grid-cols-[2fr_1fr_1fr] gap-4">
       <div className="bg-paper-elevated border border-ink-200 rounded-md p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <Users className="h-4 w-4 text-accent-700" />
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-500">
-            Roles vinculados
-          </h4>
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-accent-700" />
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-500">
+              Roles que deben leer este documento
+            </h4>
+          </div>
+          <button
+            onClick={() => setEditing(true)}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-accent-700 hover:text-accent-900"
+          >
+            <Pencil className="h-3 w-3" />
+            Editar
+          </button>
         </div>
-        <p className="text-xs text-ink-500 italic">
-          La vinculación rol↔documento se implementa en la Fase 4 (módulo de organigrama + capacitación).
-        </p>
+        {loading ? (
+          <div className="py-6 text-center">
+            <Loader2 className="h-4 w-4 text-ink-400 mx-auto animate-spin" />
+          </div>
+        ) : assignments.length === 0 ? (
+          <p className="text-xs text-ink-500 italic">
+            Sin roles vinculados. Asigná roles para que este documento aparezca en la
+            capacitación obligatoria de sus usuarios.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {assignments.map((a) => {
+              const role = allRoles.find((r) => r.id === a.roleId)
+              return (
+                <li
+                  key={a.roleId}
+                  className="flex items-center justify-between gap-3 px-3 py-2 rounded bg-ink-50"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Award className="h-3.5 w-3.5 text-accent-700 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-ink-950 truncate">
+                        {role?.nombre ?? '(rol eliminado)'}
+                      </p>
+                      {role?.areaNombre && (
+                        <p className="text-xs text-ink-500 flex items-center gap-1">
+                          <Building2 className="h-3 w-3" />
+                          {role.areaNombre}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {a.obligatorio && (
+                    <span className="text-[10px] font-semibold uppercase tracking-wider bg-accent-100 text-accent-900 px-2 py-0.5 rounded">
+                      Obligatorio
+                    </span>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
       </div>
+
       <div className="bg-paper-elevated border border-ink-200 rounded-md p-5">
         <div className="flex items-center gap-2 mb-3">
           <Network className="h-4 w-4 text-accent-700" />
           <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-500">Procesos</h4>
         </div>
-        <p className="text-xs text-ink-500 italic">Vista navegable en módulo de Procesos.</p>
+        <p className="text-xs text-ink-500 italic">Vista navegable en módulo de Procesos (pendiente).</p>
       </div>
+
       <div className="bg-paper-elevated border border-ink-200 rounded-md p-5">
         <div className="flex items-center gap-2 mb-3">
           <LinkIcon className="h-4 w-4 text-accent-700" />
           <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-500">Documentos relacionados</h4>
         </div>
-        <p className="text-xs text-ink-500 italic">Se generarán automáticamente por coincidencias de proceso y tags.</p>
+        <p className="text-xs text-ink-500 italic">Se generarán por coincidencias de proceso y tags.</p>
+      </div>
+
+      {editing && (
+        <EditRolesModal
+          documentId={documentId}
+          allRoles={allRoles}
+          currentAssignments={assignments}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false)
+            reload()
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function EditRolesModal({
+  documentId,
+  allRoles,
+  currentAssignments,
+  onClose,
+  onSaved,
+}: {
+  documentId: string
+  allRoles: Role[]
+  currentAssignments: DocumentRoleAssignment[]
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const [selected, setSelected] = useState<Map<string, boolean>>(
+    new Map(currentAssignments.map((a) => [a.roleId, a.obligatorio]))
+  )
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const toggle = (roleId: string) => {
+    const next = new Map(selected)
+    if (next.has(roleId)) next.delete(roleId)
+    else next.set(roleId, true)
+    setSelected(next)
+  }
+
+  const save = async () => {
+    setSaving(true)
+    setError(null)
+    try {
+      const assignments = Array.from(selected.entries()).map(([roleId, obligatorio]) => ({
+        roleId,
+        obligatorio,
+      }))
+      await setDocumentRoles(documentId, assignments)
+      onSaved()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error guardando')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink-950/50 animate-fade-in">
+      <div className="bg-paper-elevated rounded-md shadow-lg w-full max-w-lg animate-slide-up max-h-[90vh] flex flex-col">
+        <header className="flex items-center justify-between px-6 py-4 border-b border-ink-100">
+          <div>
+            <h2 className="text-h3 font-semibold text-ink-950">Vincular roles</h2>
+            <p className="text-xs text-ink-500 mt-0.5">
+              Los usuarios de los roles seleccionados verán este documento en su plan de
+              capacitación.
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="h-8 w-8 flex items-center justify-center rounded text-ink-500 hover:bg-ink-100 shrink-0"
+            aria-label="Cerrar"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </header>
+        <div className="p-6 overflow-y-auto flex-1">
+          <div className="border border-ink-200 rounded-md divide-y divide-ink-100">
+            {allRoles.map((r) => {
+              const isSelected = selected.has(r.id)
+              return (
+                <label
+                  key={r.id}
+                  className={cn(
+                    'flex items-start gap-3 px-4 py-3 cursor-pointer transition-colors',
+                    isSelected ? 'bg-accent-50' : 'hover:bg-ink-50'
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    onChange={() => toggle(r.id)}
+                    className="sr-only peer"
+                  />
+                  <span
+                    className={cn(
+                      'h-5 w-5 rounded border-2 flex items-center justify-center shrink-0 mt-0.5 transition-colors',
+                      isSelected
+                        ? 'bg-accent-700 border-accent-700'
+                        : 'bg-paper-elevated border-ink-300'
+                    )}
+                  >
+                    {isSelected && <Check className="h-3 w-3 text-white" />}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <p
+                      className={cn(
+                        'text-sm',
+                        isSelected ? 'text-ink-950 font-medium' : 'text-ink-800'
+                      )}
+                    >
+                      {r.nombre}
+                    </p>
+                    {r.descripcion && (
+                      <p className="text-xs text-ink-500 mt-0.5 line-clamp-1">{r.descripcion}</p>
+                    )}
+                    {r.areaNombre && (
+                      <p className="text-xs text-ink-400 mt-0.5">{r.areaNombre}</p>
+                    )}
+                  </div>
+                  <span className="text-xs text-ink-400 font-mono tabular-nums shrink-0">
+                    {r.userCount} {r.userCount === 1 ? 'usuario' : 'usuarios'}
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+        </div>
+        <footer className="px-6 py-4 border-t border-ink-100 flex items-center justify-between">
+          {error ? (
+            <p className="flex items-center gap-1.5 text-xs text-status-pending">
+              <AlertCircle className="h-3.5 w-3.5" />
+              {error}
+            </p>
+          ) : (
+            <p className="text-xs text-ink-500">
+              <span className="font-mono tabular-nums text-ink-950 font-semibold">
+                {selected.size}
+              </span>{' '}
+              {selected.size === 1 ? 'rol seleccionado' : 'roles seleccionados'}
+            </p>
+          )}
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>
+              Cancelar
+            </Button>
+            <Button size="sm" onClick={save} loading={saving}>
+              Guardar vínculos
+            </Button>
+          </div>
+        </footer>
       </div>
     </div>
   )

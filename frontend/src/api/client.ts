@@ -10,6 +10,11 @@ export class ApiError extends Error {
   }
 }
 
+let currentToken: string | null = null
+export function setAuthToken(token: string | null) {
+  currentToken = token
+}
+
 export async function api<T>(
   path: string,
   init?: RequestInit & { params?: Record<string, string | number | boolean | undefined | null> }
@@ -21,12 +26,15 @@ export async function api<T>(
     }
   }
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((init?.headers as Record<string, string> | undefined) ?? {}),
+  }
+  if (currentToken) headers['Authorization'] = `Bearer ${currentToken}`
+
   const res = await fetch(url.toString(), {
     ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
+    headers,
   })
 
   if (!res.ok) {

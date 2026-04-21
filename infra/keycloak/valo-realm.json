@@ -1,0 +1,112 @@
+{
+  "realm": "valo",
+  "displayName": "VALO Banco",
+  "displayNameHtml": "<div class='kc-logo-text'>VALO</div>",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 900,
+  "accessTokenLifespanForImplicitFlow": 900,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "clients": [
+    {
+      "clientId": "valodoc-frontend",
+      "name": "ValoDoc Frontend (SPA)",
+      "description": "React SPA cliente público del sistema ValoDoc",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "http://localhost:5173",
+      "baseUrl": "http://localhost:5173",
+      "redirectUris": [
+        "http://localhost:5173/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173",
+        "+"
+      ],
+      "attributes": {
+        "post.logout.redirect.uris": "http://localhost:5173/*",
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": []
+    }
+  ],
+  "roles": {
+    "realm": [
+      { "name": "administrador", "description": "Administrador del sistema" },
+      { "name": "autor", "description": "Puede cargar y editar documentos" },
+      { "name": "aprobador", "description": "Puede aprobar/rechazar documentos" },
+      { "name": "consultor", "description": "Solo lectura" },
+      { "name": "auditor", "description": "Solo lectura con acceso a auditoría" },
+      { "name": "capital_humano", "description": "Gestiona organigrama y roles" }
+    ]
+  },
+  "users": [
+    {
+      "username": "miguel.ruggeri",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Miguel",
+      "lastName": "Ruggeri",
+      "email": "miguel.ruggeri@valo.bank",
+      "credentials": [
+        { "type": "password", "value": "valo123", "temporary": false }
+      ],
+      "realmRoles": ["administrador", "autor"]
+    },
+    {
+      "username": "j.alvarez",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Julieta",
+      "lastName": "Álvarez",
+      "email": "j.alvarez@valo.bank",
+      "credentials": [
+        { "type": "password", "value": "valo123", "temporary": false }
+      ],
+      "realmRoles": ["aprobador", "autor"]
+    },
+    {
+      "username": "m.fernandez",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Martín",
+      "lastName": "Fernández",
+      "email": "m.fernandez@valo.bank",
+      "credentials": [
+        { "type": "password", "value": "valo123", "temporary": false }
+      ],
+      "realmRoles": ["autor", "aprobador"]
+    },
+    {
+      "username": "c.romero",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Carolina",
+      "lastName": "Romero",
+      "email": "c.romero@valo.bank",
+      "credentials": [
+        { "type": "password", "value": "valo123", "temporary": false }
+      ],
+      "realmRoles": ["autor"]
+    }
+  ]
+}
