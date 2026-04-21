@@ -1,8 +1,31 @@
 using Microsoft.EntityFrameworkCore;
+using Serilog;
 using ValoDoc.Infrastructure;
 using ValoDoc.Infrastructure.Data;
 
+// Logger inicial (antes de que el host levante) para capturar errores de bootstrap
+Log.Logger = new LoggerConfiguration()
+    .MinimumLevel.Information()
+    .MinimumLevel.Override("Microsoft.AspNetCore", Serilog.Events.LogEventLevel.Warning)
+    .MinimumLevel.Override("Microsoft.EntityFrameworkCore", Serilog.Events.LogEventLevel.Warning)
+    .Enrich.FromLogContext()
+    .WriteTo.Console()
+    .CreateBootstrapLogger();
+
+try
+{
+    Log.Information("Arrancando ValoDoc API");
+
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Host.UseSerilog((context, services, configuration) => configuration
+    .ReadFrom.Configuration(context.Configuration)
+    .ReadFrom.Services(services)
+    .Enrich.FromLogContext()
+    .Enrich.WithMachineName()
+    .Enrich.WithEnvironmentName()
+    .Enrich.WithProperty("Application", "ValoDoc.Api")
+);
 
 const string CorsPolicyName = "ValoDocFrontend";
 
@@ -70,6 +93,17 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseSerilogRequestLogging(options =>
+{
+    // Propiedades extra en cada request log (útil para filtrar en Seq)
+    options.EnrichDiagnosticContext = (diag, ctx) =>
+    {
+        diag.Set("RequestHost", ctx.Request.Host.Value ?? "");
+        diag.Set("RequestScheme", ctx.Request.Scheme);
+        diag.Set("UserEmail", ctx.User?.FindFirst("email")?.Value
+            ?? ctx.Request.Headers["X-User-Email"].FirstOrDefault() ?? "anonymous");
+    };
+});
 app.UseCors(CorsPolicyName);
 if (!string.IsNullOrWhiteSpace(keycloakAuthority))
 {
@@ -94,3 +128,13 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.Run();
+}
+catch (Exception ex)
+{
+    Log.Fatal(ex, "Error fatal al iniciar ValoDoc API");
+    throw;
+}
+finally
+{
+    Log.CloseAndFlush();
+}

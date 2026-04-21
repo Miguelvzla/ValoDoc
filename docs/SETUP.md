@@ -20,6 +20,7 @@ Clonado el repo, los puertos usados son:
 | 8081 | Keycloak (API + admin console) |
 | 9010 | MinIO S3 API |
 | 9011 | MinIO Console |
+| 5341 | Seq (logs estructurados) |
 
 ## 1. Levantar infraestructura Docker
 
@@ -42,6 +43,13 @@ curl http://localhost:9010/minio/health/live # 200 → MinIO OK
 **Admin consoles:**
 - Keycloak: http://localhost:8081 → `admin` / `admin`
 - MinIO: http://localhost:9011 → `valodoc` / `valodoc-dev-secret`
+- Seq logs: http://localhost:5341 → sin auth en dev
+
+**Buscar logs en Seq:**
+- `RequestPath = '/api/documentos'` — filtra por endpoint
+- `StatusCode >= 400` — solo errores
+- `@Level = 'Warning' or @Level = 'Error'`
+- `Elapsed > 1000` — requests lentas (>1s)
 
 **Usuarios Keycloak pre-creados** (todos con password `valo123`):
 - `miguel.ruggeri` — administrador

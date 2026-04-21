@@ -71,7 +71,10 @@
       "Bash(netstat -ano)",
       "Bash(taskkill //F //PID 8612)",
       "Bash(powershell *)",
-      "Bash(dotnet test *)"
+      "Bash(dotnet test *)",
+      "Bash(docker system *)",
+      "Bash(npm cache *)",
+      "Bash(dotnet nuget *)"
     ]
   }
 }
