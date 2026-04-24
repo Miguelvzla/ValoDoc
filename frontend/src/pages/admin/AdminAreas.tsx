@@ -102,7 +102,7 @@ export function AdminAreas() {
             Estructura organizacional.
           </h1>
           <p className="text-sm text-ink-500 mt-2 max-w-2xl">
-            Las áreas agrupan usuarios, documentos y roles. Cambios acá se propagan al
+            Las áreas agrupan usuarios, documentos y funciones. Cambios acá se propagan al
             organigrama y a la navegación.
           </p>
         </div>
@@ -125,7 +125,7 @@ export function AdminAreas() {
               <tr className="border-b border-ink-200 bg-ink-50">
                 <Th>Área</Th>
                 <Th className="w-32 text-right">Usuarios</Th>
-                <Th className="w-32 text-right">Roles</Th>
+                <Th className="w-32 text-right">Funciones</Th>
                 <Th className="w-32 text-right">Documentos</Th>
                 <Th className="w-24">
                   <span className="sr-only">Acciones</span>

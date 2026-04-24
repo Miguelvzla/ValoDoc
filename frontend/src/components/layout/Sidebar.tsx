@@ -11,31 +11,42 @@ import {
   Sparkles,
   LogOut,
   Inbox,
+  PlusCircle,
+  ClipboardList,
 } from 'lucide-react'
 import { getMyInbox } from '@/api/inbox'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
+import {
+  canManageDocuments,
+  canManageHumanCapital,
+  canManageProcesses,
+  canViewAudit,
+} from '@/lib/access'
 
 interface NavItem {
   to: string
   label: string
   icon: typeof LayoutDashboard
   badge?: string
+  show?: (user: ReturnType<typeof useAuth>['user']) => boolean
 }
 
 const primaryNavBase: NavItem[] = [
   { to: '/', label: 'Tablero', icon: LayoutDashboard },
   { to: '/bandeja', label: 'Bandeja', icon: Inbox },
   { to: '/documentos', label: 'Documentos', icon: FileText },
-  { to: '/procesos', label: 'Procesos', icon: Network },
+  { to: '/documentos/nuevo', label: 'Nuevo documento', icon: PlusCircle, show: canManageDocuments },
+  { to: '/procesos', label: 'Procesos', icon: Network, show: canManageProcesses },
   { to: '/capacitacion', label: 'Capacitación', icon: GraduationCap },
 ]
 
 const secondaryNav: NavItem[] = [
   { to: '/organigrama', label: 'Organigrama', icon: Users },
-  { to: '/auditoria', label: 'Auditoría', icon: ShieldCheck },
+  { to: '/auditoria', label: 'Auditoría', icon: ShieldCheck, show: canViewAudit },
   { to: '/asistente', label: 'Asistente IA', icon: Sparkles },
-  { to: '/admin', label: 'Administración', icon: Settings },
+  { to: '/backlog', label: 'Backlog', icon: ClipboardList },
+  { to: '/admin', label: 'Administración', icon: Settings, show: canManageHumanCapital },
 ]
 
 export function Sidebar() {
@@ -54,11 +65,14 @@ export function Sidebar() {
     return () => clearInterval(id)
   }, [])
 
-  const primaryNav: NavItem[] = primaryNavBase.map((n) =>
-    n.to === '/bandeja' && inboxCount && inboxCount > 0
+  const primaryNav: NavItem[] = primaryNavBase
+    .filter((n) => !n.show || n.show(user))
+    .map((n) =>
+      n.to === '/bandeja' && inboxCount && inboxCount > 0
       ? { ...n, badge: String(inboxCount) }
       : n
-  )
+    )
+  const visibleSecondaryNav = secondaryNav.filter((n) => !n.show || n.show(user))
 
   const initials = user
     ? user.nombre.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()
@@ -91,7 +105,7 @@ export function Sidebar() {
 
       <nav className="flex-1 overflow-y-auto py-4 px-3">
         <NavSection label="Principal" items={primaryNav} />
-        <NavSection label="Gestión" items={secondaryNav} className="mt-8" />
+        <NavSection label="Gestión" items={visibleSecondaryNav} className="mt-8" />
       </nav>
 
       {/* User */}
@@ -140,7 +154,7 @@ function NavSection({
           <li key={item.to}>
             <NavLink
               to={item.to}
-              end={item.to === '/'}
+              end={item.to === '/' || item.to === '/documentos'}
               className={({ isActive }) =>
                 cn(
                   'group flex items-center gap-3 px-3 h-9 rounded text-sm font-medium transition-colors relative',

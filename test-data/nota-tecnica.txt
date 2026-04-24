@@ -1,0 +1,25 @@
+NOTA TÉCNICA — Integración ValoDoc con Core Bancario
+
+Fecha: 21/04/2026
+Autor: L. Pereyra (Tecnología)
+
+OBJETIVO
+Documentar los endpoints del core bancario que consume el módulo de
+originación de préstamos de ValoDoc.
+
+ENDPOINTS CONSUMIDOS
+1. POST /core/clientes/identificacion
+   Valida identidad del solicitante contra el core. Timeout 3s.
+2. GET /core/scoring/{cuit}
+   Devuelve score crediticio normalizado entre 0 y 1000.
+3. POST /core/prestamos/desembolso
+   Registra el desembolso. Idempotente por clave de operación.
+
+CONSIDERACIONES DE SEGURIDAD
+- Todas las llamadas autenticadas con mTLS.
+- Circuit breaker: 5 fallas consecutivas abren el circuito por 30s.
+- Logs de requests sin PII sensible (solo IDs hashed).
+
+PENDIENTE
+- Definir SLA de scoring con el área de riesgo.
+- Coordinar con ciberseguridad el rollover anual de certificados mTLS.

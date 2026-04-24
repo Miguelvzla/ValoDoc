@@ -30,10 +30,11 @@ public class AuthController : ControllerBase
 
         if (user is null) return NotFound(new { error = $"Usuario {email} no existe" });
 
+        var roles = await GetRoleNamesAsync(user.Id, ct);
         var dto = new CurrentUserDto(
             user.Id, user.Nombre, user.Email,
             user.Area?.Nombre,
-            new[] { "Administrador", "Autor" });
+            roles);
 
         // Token mock — en prod será JWT firmado por Keycloak
         var token = $"mock.{Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(user.Id.ToString()))}";
@@ -52,9 +53,23 @@ public class AuthController : ControllerBase
 
         if (user is null) return Unauthorized();
 
+        var roles = await GetRoleNamesAsync(user.Id, ct);
         return Ok(new CurrentUserDto(
             user.Id, user.Nombre, user.Email,
             user.Area?.Nombre,
-            new[] { "Administrador", "Autor" }));
+            roles));
+    }
+
+    private async Task<IReadOnlyList<string>> GetRoleNamesAsync(Guid userId, CancellationToken ct)
+    {
+        var roles = await _db.UserRoles
+            .AsNoTracking()
+            .Where(ur => ur.UserId == userId)
+            .Include(ur => ur.Role)
+            .OrderBy(ur => ur.Role.Nombre)
+            .Select(ur => ur.Role.Nombre)
+            .ToListAsync(ct);
+
+        return roles;
     }
 }

@@ -202,7 +202,7 @@ function MessageBubble({ message }: { message: Message }) {
           <div className="mt-2 flex items-center gap-1.5 text-xs text-ink-500">
             <AlertTriangle className="h-3 w-3" />
             <span>
-              Respuesta mock — configurá <span className="font-mono">Anthropic:ApiKey</span> en el backend para usar Claude real.
+              Respuesta mock — configurá <span className="font-mono">Ai:Provider=ollama</span> para usar IA local.
             </span>
           </div>
         )}

@@ -20,7 +20,11 @@ Clonado el repo, los puertos usados son:
 | 8081 | Keycloak (API + admin console) |
 | 9010 | MinIO S3 API |
 | 9011 | MinIO Console |
-| 5341 | Seq (logs estructurados) |
+| 5341 | Seq (logs estructurados opcional dev) |
+| 6333 | Qdrant |
+| 11434 | Ollama |
+| 9090 | Prometheus |
+| 3000 | Grafana |
 
 ### OCR
 
@@ -43,7 +47,10 @@ docker compose up -d
 
 Esto arranca:
 - **Keycloak** con el realm `valo` importado (4 usuarios pre-creados, password `valo123`)
-- **MinIO** con bucket `valodoc-documents` y versionado habilitado
+- **MinIO** con bucket `valodoc-documents`, versionado y Object Lock/retención en modo governance
+- **Qdrant** para búsqueda vectorial / RAG self-hosted
+- **Ollama** para IA y embeddings locales
+- **Prometheus + Grafana** para métricas open-source
 
 Esperá ~30 segundos para Keycloak. Verificá:
 
@@ -56,6 +63,9 @@ curl http://localhost:9010/minio/health/live # 200 → MinIO OK
 - Keycloak: http://localhost:8081 → `admin` / `admin`
 - MinIO: http://localhost:9011 → `valodoc` / `valodoc-dev-secret`
 - Seq logs: http://localhost:5341 → sin auth en dev
+- Qdrant: http://localhost:6333/dashboard
+- Prometheus: http://localhost:9090
+- Grafana: http://localhost:3000 → `admin` / `admin`
 
 **Buscar logs en Seq:**
 - `RequestPath = '/api/documentos'` — filtra por endpoint
@@ -127,8 +137,30 @@ Vas a ser redirigido a `/login` → botón "Ingresar con cuenta VALO" → login 
   },
   "Anthropic": {
     "ApiKey": ""  // opcional: seteá para usar Claude real en vez del mock
+  },
+  "Ai": {
+    "Provider": "mock" // "ollama" para IA local
+  },
+  "Embeddings": {
+    "Provider": "disabled" // "ollama" para RAG vectorial
+  },
+  "Rag": {
+    "Provider": "keyword" // "qdrant" para vector search
   }
 }
+```
+
+Para activar el camino open-source completo:
+
+```bash
+docker exec valodoc-ollama ollama pull llama3.1:8b
+docker exec valodoc-ollama ollama pull nomic-embed-text
+```
+
+Luego configurar `Ai:Provider=ollama`, `Embeddings:Provider=ollama`, `Rag:Provider=qdrant` y reindexar:
+
+```bash
+curl -X POST http://localhost:5237/api/ai/rag/reindex
 ```
 
 ### Frontend — `.env.local`
@@ -149,7 +181,7 @@ cd backend
 dotnet test
 ```
 
-Actualmente: **19 tests** cubriendo `StubOcrService`, `LocalFileStorage`, entidades del dominio.
+Actualmente: **23 tests** cubriendo OCR, `LocalFileStorage`, entidades del dominio.
 
 ## Ciclo de desarrollo sugerido
 

@@ -88,11 +88,11 @@ export function AdminUsers() {
           Usuarios
         </p>
         <h1 className="h-display text-h1 text-ink-950 tracking-tight">
-          Gestión de usuarios y roles
+          Usuarios y funciones
         </h1>
         <p className="text-sm text-ink-500 mt-2 max-w-2xl">
-          Asigná roles a los usuarios. Las responsabilidades y la capacitación obligatoria se
-          derivan automáticamente de esos roles.
+          Asigná perfiles funcionales a los usuarios. Las responsabilidades y la capacitación
+          obligatoria se derivan automáticamente de esas funciones.
         </p>
       </header>
 
@@ -116,7 +116,7 @@ export function AdminUsers() {
               <tr className="border-b border-ink-200 bg-ink-50">
                 <Th>Usuario</Th>
                 <Th className="w-48">Área</Th>
-                <Th>Roles asignados</Th>
+                <Th>Funciones asignadas</Th>
                 <Th className="w-24"><span className="sr-only">Acciones</span></Th>
               </tr>
             </thead>
@@ -146,7 +146,7 @@ export function AdminUsers() {
                   </td>
                   <td className="px-4 py-3">
                     {u.roles.length === 0 ? (
-                      <span className="text-xs text-status-review font-medium">Sin rol asignado</span>
+                      <span className="text-xs text-status-review font-medium">Sin función asignada</span>
                     ) : (
                       <div className="flex flex-wrap gap-1.5">
                         {u.roles.map((r) => (
@@ -165,7 +165,7 @@ export function AdminUsers() {
                     <button
                       onClick={() => startEdit(u)}
                       className="h-7 w-7 flex items-center justify-center rounded text-ink-500 hover:bg-ink-100 hover:text-ink-950 transition-colors"
-                      aria-label="Editar roles"
+                      aria-label="Editar funciones"
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
@@ -182,7 +182,7 @@ export function AdminUsers() {
           <div className="bg-paper-elevated rounded-md shadow-lg w-full max-w-lg animate-slide-up max-h-[90vh] flex flex-col">
             <header className="flex items-center justify-between px-6 py-4 border-b border-ink-100">
               <div>
-                <h2 className="text-h3 font-semibold text-ink-950">Roles de {editing.nombre}</h2>
+                <h2 className="text-h3 font-semibold text-ink-950">Funciones de {editing.nombre}</h2>
                 <p className="text-xs text-ink-500 font-mono">{editing.email}</p>
               </div>
               <button
@@ -195,7 +195,7 @@ export function AdminUsers() {
             </header>
             <div className="p-6 overflow-y-auto flex-1">
               <p className="text-xs font-semibold uppercase tracking-wider text-ink-500 mb-3">
-                Seleccioná los roles aplicables
+                Seleccioná las funciones aplicables
               </p>
               <div className="border border-ink-200 rounded-md divide-y divide-ink-100">
                 {roles.map((r) => {

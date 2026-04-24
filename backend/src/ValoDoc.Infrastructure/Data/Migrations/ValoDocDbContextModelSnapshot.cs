@@ -46,6 +46,61 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.ToTable("Areas");
                 });
 
+            modelBuilder.Entity("ValoDoc.Domain.Entities.AuditEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid?>("DocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EntityId")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("EntityType")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<DateTimeOffset>("Fecha")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Category");
+
+                    b.HasIndex("DocumentId");
+
+                    b.HasIndex("Fecha");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("AuditEvents");
+                });
+
             modelBuilder.Entity("ValoDoc.Domain.Entities.Document", b =>
                 {
                     b.Property<Guid>("Id")
@@ -67,6 +122,10 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("Criticidad")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
                     b.Property<int>("Estado")
                         .HasColumnType("int");
 
@@ -74,6 +133,9 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                         .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset>("FechaCreacion")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("FechaVencimiento")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset?>("FechaVigencia")
@@ -95,11 +157,22 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.Property<Guid?>("ProcesoId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("ProductoId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset?>("ProximaRevision")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("SistemaAplicacion")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<Guid?>("SubprocesoId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Tags")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<int>("Tipo")
                         .HasColumnType("int");
@@ -113,6 +186,10 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                         .HasColumnType("datetimeoffset");
 
                     b.Property<string>("UrlArchivo")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("UrlFuente")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
@@ -135,6 +212,8 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.HasIndex("OwnerId");
 
                     b.HasIndex("ProcesoId");
+
+                    b.HasIndex("ProductoId");
 
                     b.HasIndex("SubprocesoId");
 
@@ -222,6 +301,19 @@ namespace ValoDoc.Infrastructure.Data.Migrations
 
                     b.Property<DateTimeOffset>("FechaCreacion")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<double?>("OcrConfidence")
+                        .HasColumnType("float");
+
+                    b.Property<string>("OcrEngine")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<DateTimeOffset?>("OcrProcesadoEn")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("TextoExtraido")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("UrlArchivo")
                         .HasMaxLength(1000)
@@ -323,14 +415,14 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.ToTable("Procesos");
                 });
 
-            modelBuilder.Entity("ValoDoc.Domain.Entities.Role", b =>
+            modelBuilder.Entity("ValoDoc.Domain.Entities.Producto", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<Guid?>("AreaId")
-                        .HasColumnType("uniqueidentifier");
+                    b.Property<bool>("Activo")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Descripcion")
                         .HasMaxLength(500)
@@ -340,6 +432,62 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Nombre")
+                        .IsUnique();
+
+                    b.ToTable("Productos");
+                });
+
+            modelBuilder.Entity("ValoDoc.Domain.Entities.Role", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AreaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Competencias")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("Controles")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("Descripcion")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Objetivo")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("ReportaA")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Responsabilidades")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("Tareas")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<DateTimeOffset?>("VigenteDesde")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("VigenteHasta")
+                        .HasColumnType("datetimeoffset");
 
                     b.HasKey("Id");
 
@@ -459,6 +607,23 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.Navigation("ParentArea");
                 });
 
+            modelBuilder.Entity("ValoDoc.Domain.Entities.AuditEvent", b =>
+                {
+                    b.HasOne("ValoDoc.Domain.Entities.Document", "Document")
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ValoDoc.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Document");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("ValoDoc.Domain.Entities.Document", b =>
                 {
                     b.HasOne("ValoDoc.Domain.Entities.Area", "Area")
@@ -483,6 +648,11 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                         .HasForeignKey("ProcesoId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("ValoDoc.Domain.Entities.Producto", "Producto")
+                        .WithMany("Documents")
+                        .HasForeignKey("ProductoId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("ValoDoc.Domain.Entities.Subproceso", "Subproceso")
                         .WithMany()
                         .HasForeignKey("SubprocesoId")
@@ -495,6 +665,8 @@ namespace ValoDoc.Infrastructure.Data.Migrations
                     b.Navigation("Owner");
 
                     b.Navigation("Proceso");
+
+                    b.Navigation("Producto");
 
                     b.Navigation("Subproceso");
                 });
@@ -675,6 +847,11 @@ namespace ValoDoc.Infrastructure.Data.Migrations
             modelBuilder.Entity("ValoDoc.Domain.Entities.Proceso", b =>
                 {
                     b.Navigation("Subprocesos");
+                });
+
+            modelBuilder.Entity("ValoDoc.Domain.Entities.Producto", b =>
+                {
+                    b.Navigation("Documents");
                 });
 
             modelBuilder.Entity("ValoDoc.Domain.Entities.Role", b =>

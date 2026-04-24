@@ -36,8 +36,8 @@ export function AdminOverviewPage() {
           Configuración institucional.
         </h1>
         <p className="text-sm text-ink-500 mt-2 max-w-2xl">
-          Gestioná áreas, roles y asignaciones. Los cambios impactan inmediatamente en el
-          plan de capacitación de los usuarios vinculados.
+          Gestioná estructura, perfiles funcionales y asignaciones. Los cambios impactan
+          inmediatamente en el plan de capacitación de los usuarios vinculados.
         </p>
       </header>
 
@@ -52,7 +52,7 @@ export function AdminOverviewPage() {
           {/* KPIs */}
           <section className="grid grid-cols-4 gap-4 mb-10">
             <Kpi icon={Users} label="Usuarios" value={data.totalUsers} />
-            <Kpi icon={Award} label="Roles" value={data.totalRoles} />
+            <Kpi icon={Award} label="Funciones" value={data.totalRoles} />
             <Kpi icon={Building2} label="Áreas" value={data.totalAreas} />
             <Kpi
               icon={FileText}
@@ -85,19 +85,19 @@ export function AdminOverviewPage() {
             <NavCard
               to="/admin/roles"
               icon={Award}
-              title="Gestión de roles"
-              description={`${data.totalRoles} roles definidos. Crear, editar, asociar a áreas.`}
+              title="Perfiles y funciones"
+              description={`${data.totalRoles} perfiles definidos. Crear, editar, asociar responsabilidades.`}
             />
             <NavCard
               to="/admin/usuarios"
               icon={Users}
               title="Usuarios y asignaciones"
-              description={`Asignar roles a ${data.totalUsers} usuarios del sistema.`}
+              description={`Asignar perfiles funcionales a ${data.totalUsers} usuarios.`}
             />
             <NavCard
               to="/documentos"
               icon={Link2}
-              title="Asignación doc ↔ rol"
+              title="Asignación doc ↔ función"
               description={`${data.totalAssignments} obligatoriedades configuradas. Editá desde cada documento.`}
             />
             <NavCard

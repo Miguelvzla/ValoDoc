@@ -4,14 +4,44 @@ public record RoleDto(
     Guid Id,
     string Nombre,
     string? Descripcion,
+    string? Objetivo,
+    string? Responsabilidades,
+    string? Tareas,
+    string? Controles,
+    string? Competencias,
+    string? ReportaA,
+    DateTimeOffset? VigenteDesde,
+    DateTimeOffset? VigenteHasta,
     Guid? AreaId,
     string? AreaNombre,
     int UserCount,
     int DocumentCount);
 
-public record CreateRoleRequest(string Nombre, string? Descripcion, Guid? AreaId);
+public record CreateRoleRequest(
+    string Nombre,
+    string? Descripcion,
+    string? Objetivo,
+    string? Responsabilidades,
+    string? Tareas,
+    string? Controles,
+    string? Competencias,
+    string? ReportaA,
+    DateTimeOffset? VigenteDesde,
+    DateTimeOffset? VigenteHasta,
+    Guid? AreaId);
 
-public record UpdateRoleRequest(string Nombre, string? Descripcion, Guid? AreaId);
+public record UpdateRoleRequest(
+    string Nombre,
+    string? Descripcion,
+    string? Objetivo,
+    string? Responsabilidades,
+    string? Tareas,
+    string? Controles,
+    string? Competencias,
+    string? ReportaA,
+    DateTimeOffset? VigenteDesde,
+    DateTimeOffset? VigenteHasta,
+    Guid? AreaId);
 
 public record UserWithRolesDto(
     Guid Id,

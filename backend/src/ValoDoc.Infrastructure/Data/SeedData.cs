@@ -16,6 +16,10 @@ public static class SeedData
     {
         await db.Database.MigrateAsync(ct);
 
+        if (!await db.Productos.AnyAsync(ct))
+        {
+            await SeedProductsAsync(db, ct);
+        }
         if (!await db.Documents.AnyAsync(ct))
         {
             await SeedDocumentsAsync(db, ct);
@@ -25,6 +29,8 @@ public static class SeedData
             await SeedRolesAsync(db, ct);
         }
 
+        await EnsureDemoProfilesAsync(db, ct);
+        await BackfillDocumentMetadataAsync(db, ct);
         await SetupFullTextSearchAsync(db, ct);
     }
 
@@ -71,6 +77,91 @@ WHERE object_id = OBJECT_ID(N'Documents')";
         {
             HasFullTextSearch = false;
         }
+    }
+
+    private static async Task SeedProductsAsync(ValoDocDbContext db, CancellationToken ct)
+    {
+        var productos = new[]
+        {
+            new Producto { Id = Guid.NewGuid(), Nombre = "Prestamos personales", Descripcion = "Oferta crediticia para personas fisicas" },
+            new Producto { Id = Guid.NewGuid(), Nombre = "Cuentas y paquetes", Descripcion = "Alta, mantenimiento y baja de cuentas" },
+            new Producto { Id = Guid.NewGuid(), Nombre = "Core bancario", Descripcion = "Sistemas y operacion del core" },
+            new Producto { Id = Guid.NewGuid(), Nombre = "Sueldos y haberes", Descripcion = "Acreditaciones masivas y convenios sueldo" },
+            new Producto { Id = Guid.NewGuid(), Nombre = "Tesoreria", Descripcion = "Gestion diaria de tesoreria y conciliaciones" },
+            new Producto { Id = Guid.NewGuid(), Nombre = "PLA/FT", Descripcion = "Prevencion de lavado de activos y financiamiento del terrorismo" },
+            new Producto { Id = Guid.NewGuid(), Nombre = "Capital humano", Descripcion = "Procesos internos de personas" },
+            new Producto { Id = Guid.NewGuid(), Nombre = "Seguridad de la informacion", Descripcion = "Gobierno y controles de seguridad" },
+        };
+
+        db.Productos.AddRange(productos);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static async Task BackfillDocumentMetadataAsync(ValoDocDbContext db, CancellationToken ct)
+    {
+        var products = await db.Productos.ToDictionaryAsync(p => p.Nombre, ct);
+        var docs = await db.Documents.ToListAsync(ct);
+        if (docs.Count == 0 || products.Count == 0) return;
+
+        Producto? product(string name) => products.TryGetValue(name, out var p) ? p : null;
+
+        foreach (var doc in docs)
+        {
+            if (doc.FechaVencimiento is null && doc.ProximaRevision is not null)
+                doc.FechaVencimiento = doc.ProximaRevision;
+
+            switch (doc.Codigo)
+            {
+                case "PRO-CRED-001":
+                    doc.ProductoId ??= product("Prestamos personales")?.Id;
+                    doc.Criticidad ??= "alta";
+                    doc.Tags ??= "credito, prestamos, scoring, originacion";
+                    doc.SistemaAplicacion ??= "Core bancario";
+                    break;
+                case "POL-COMP-014":
+                    doc.ProductoId ??= product("PLA/FT")?.Id;
+                    doc.Criticidad ??= "alta";
+                    doc.Tags ??= "cumplimiento, PLA, FT, UIF, monitoreo";
+                    doc.SistemaAplicacion ??= "Motor AML";
+                    break;
+                case "NOR-OP-102":
+                    doc.ProductoId ??= product("Cuentas y paquetes")?.Id;
+                    doc.Criticidad ??= "media";
+                    doc.Tags ??= "cuentas, alta clientes, onboarding";
+                    doc.SistemaAplicacion ??= "CRM";
+                    break;
+                case "MAN-TEC-045":
+                    doc.ProductoId ??= product("Core bancario")?.Id;
+                    doc.Criticidad ??= "alta";
+                    doc.Tags ??= "core, operacion diaria, sistemas";
+                    doc.SistemaAplicacion ??= "Core bancario";
+                    break;
+                case "INS-RH-029":
+                    doc.ProductoId ??= product("Capital humano")?.Id;
+                    doc.Criticidad ??= "baja";
+                    doc.Tags ??= "onboarding, capacitacion, colaboradores";
+                    doc.SistemaAplicacion ??= "HRIS";
+                    break;
+                case "DIA-OP-007":
+                    doc.ProductoId ??= product("Sueldos y haberes")?.Id;
+                    doc.Criticidad ??= "media";
+                    doc.Tags ??= "sueldos, pagos, acreditaciones";
+                    doc.SistemaAplicacion ??= "Pagos masivos";
+                    break;
+                case "PRO-TES-033":
+                    doc.ProductoId ??= product("Tesoreria")?.Id;
+                    doc.Criticidad ??= "alta";
+                    doc.Tags ??= "tesoreria, conciliacion, cierre diario";
+                    break;
+                case "POL-SEG-008":
+                    doc.ProductoId ??= product("Seguridad de la informacion")?.Id;
+                    doc.Criticidad ??= "alta";
+                    doc.Tags ??= "seguridad, gobierno, politicas";
+                    break;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
     }
 
     private static async Task SeedDocumentsAsync(ValoDocDbContext db, CancellationToken ct)
@@ -275,12 +366,12 @@ WHERE object_id = OBJECT_ID(N'Documents')";
         var docs = await db.Documents.ToListAsync(ct);
         Area findArea(string n) => areas.First(a => a.Nombre == n);
 
-        var rolAdminSistemas = new Role { Id = Guid.NewGuid(), Nombre = "Administrador de sistemas", Descripcion = "Responsable técnico del core bancario y sistemas de soporte", AreaId = findArea("Tecnología").Id };
-        var rolOficial = new Role { Id = Guid.NewGuid(), Nombre = "Oficial de cuenta", Descripcion = "Primera línea de atención comercial y análisis crediticio inicial", AreaId = findArea("Operaciones").Id };
-        var rolAnalistaRiesgo = new Role { Id = Guid.NewGuid(), Nombre = "Analista de riesgo", Descripcion = "Evaluación crediticia y análisis de cartera", AreaId = findArea("Riesgo de Crédito").Id };
-        var rolAnalistaCumplimiento = new Role { Id = Guid.NewGuid(), Nombre = "Analista de cumplimiento", Descripcion = "Monitoreo PLA/FT y reporte a UIF", AreaId = findArea("Cumplimiento").Id };
-        var rolGerente = new Role { Id = Guid.NewGuid(), Nombre = "Gerente", Descripcion = "Nivel de autorización gerencial sobre operaciones y políticas", AreaId = null };
-        var rolAuditor = new Role { Id = Guid.NewGuid(), Nombre = "Auditor interno", Descripcion = "Evaluación independiente de controles y cumplimiento normativo", AreaId = findArea("Auditoría Interna").Id };
+        var rolAdminSistemas = new Role { Id = Guid.NewGuid(), Nombre = "Administrador de sistemas", Descripcion = "Responsable técnico del core bancario y sistemas de soporte", Objetivo = "Asegurar la continuidad operativa de los sistemas críticos.", Responsabilidades = "Administrar accesos técnicos, monitorear disponibilidad, coordinar incidentes y mantener documentación técnica.", Tareas = "Validar operación diaria del core; coordinar ventanas de mantenimiento; documentar cambios técnicos.", Controles = "Revisión de accesos privilegiados; seguimiento de incidentes; validación de respaldos.", Competencias = "Sistemas bancarios, gestión de incidentes, seguridad operativa.", ReportaA = "Gerencia de Tecnología", AreaId = findArea("Tecnología").Id };
+        var rolOficial = new Role { Id = Guid.NewGuid(), Nombre = "Oficial de cuenta", Descripcion = "Primera línea de atención comercial y análisis crediticio inicial", Objetivo = "Gestionar la relación comercial con clientes y canalizar operaciones.", Responsabilidades = "Relevar necesidades, iniciar solicitudes, verificar documentación y acompañar el circuito comercial.", Tareas = "Alta de solicitudes; seguimiento de legajos; comunicación con clientes.", Controles = "Validación documental inicial; cumplimiento de checklist comercial.", Competencias = "Atención comercial, productos bancarios, análisis básico de riesgo.", ReportaA = "Jefatura de Operaciones", AreaId = findArea("Operaciones").Id };
+        var rolAnalistaRiesgo = new Role { Id = Guid.NewGuid(), Nombre = "Analista de riesgo", Descripcion = "Evaluación crediticia y análisis de cartera", Objetivo = "Evaluar riesgo crediticio y emitir análisis para la toma de decisiones.", Responsabilidades = "Analizar capacidad de pago, antecedentes, garantías y exposición crediticia.", Tareas = "Preparar informes; revisar scoring; documentar excepciones.", Controles = "Validación de políticas crediticias; trazabilidad de dictámenes.", Competencias = "Riesgo crediticio, análisis financiero, normativa interna.", ReportaA = "Gerencia de Riesgo de Crédito", AreaId = findArea("Riesgo de Crédito").Id };
+        var rolAnalistaCumplimiento = new Role { Id = Guid.NewGuid(), Nombre = "Analista de cumplimiento", Descripcion = "Monitoreo PLA/FT y reporte a UIF", Objetivo = "Ejecutar controles de cumplimiento normativo y prevención PLA/FT.", Responsabilidades = "Monitorear alertas, analizar operaciones inusuales y documentar reportes.", Tareas = "Revisión de alertas; armado de casos; seguimiento de normativa.", Controles = "Evidencia de análisis; revisión de alertas cerradas; escalamiento de casos.", Competencias = "PLA/FT, normativa UIF/BCRA, análisis transaccional.", ReportaA = "Oficial de Cumplimiento", AreaId = findArea("Cumplimiento").Id };
+        var rolGerente = new Role { Id = Guid.NewGuid(), Nombre = "Gerente", Descripcion = "Nivel de autorización gerencial sobre operaciones y políticas", Objetivo = "Asegurar la toma de decisiones y autorización dentro de su ámbito.", Responsabilidades = "Aprobar excepciones, supervisar cumplimiento y asignar prioridades.", Tareas = "Revisar reportes; aprobar operaciones; coordinar equipos.", Controles = "Seguimiento de indicadores; revisión de excepciones; control de aprobaciones.", Competencias = "Gestión, toma de decisiones, gobierno de procesos.", ReportaA = "Dirección", AreaId = null };
+        var rolAuditor = new Role { Id = Guid.NewGuid(), Nombre = "Auditor interno", Descripcion = "Evaluación independiente de controles y cumplimiento normativo", Objetivo = "Evaluar en forma independiente el diseño y eficacia de controles.", Responsabilidades = "Revisar procesos, evidencias, logs, cumplimiento documental y planes de acción.", Tareas = "Planificar revisiones; relevar evidencias; registrar hallazgos; hacer seguimiento.", Controles = "Papeles de trabajo; trazabilidad de hallazgos; seguimiento de acciones correctivas.", Competencias = "Auditoría interna, control interno, gestión de riesgos.", ReportaA = "Comité de Auditoría", AreaId = findArea("Auditoría Interna").Id };
 
         db.Roles.AddRange(rolAdminSistemas, rolOficial, rolAnalistaRiesgo, rolAnalistaCumplimiento, rolGerente, rolAuditor);
 
@@ -325,5 +416,148 @@ WHERE object_id = OBJECT_ID(N'Documents')";
         }
 
         await db.SaveChangesAsync(ct);
+    }
+
+    private static async Task EnsureDemoProfilesAsync(ValoDocDbContext db, CancellationToken ct)
+    {
+        var procesos = await EnsureAreaAsync(db, "Procesos", ct);
+        var capitalHumano = await EnsureAreaAsync(db, "Capital Humano", ct);
+        var auditoria = await EnsureAreaAsync(db, "Auditoría Interna", ct);
+        var tecnologia = await EnsureAreaAsync(db, "Tecnología", ct);
+        var operaciones = await EnsureAreaAsync(db, "Operaciones", ct);
+
+        var procesosUser = await EnsureUserAsync(db, "P. Benítez", "p.benitez@valo.bank", procesos.Id, ct);
+        var capitalUser = await EnsureUserAsync(db, "S. Martínez", "s.martinez@valo.bank", capitalHumano.Id, ct);
+        var auditorUser = await EnsureUserAsync(db, "A. Torres", "a.torres@valo.bank", auditoria.Id, ct);
+        var adminUser = await EnsureUserAsync(db, "Miguel Ruggeri", "miguel.ruggeri@valo.bank", tecnologia.Id, ct);
+        var aprobadorUser = await EnsureUserAsync(db, "J. Álvarez", "j.alvarez@valo.bank", await db.Areas.Where(a => a.Nombre == "Cumplimiento").Select(a => a.Id).FirstAsync(ct), ct);
+        var usuarioBanco = await EnsureUserAsync(db, "C. Romero", "c.romero@valo.bank", operaciones.Id, ct);
+
+        var perfilProcesos = await EnsureRoleAsync(db, new Role
+        {
+            Id = Guid.NewGuid(),
+            Nombre = "Especialista de procesos",
+            Descripcion = "Gobierno del ciclo de vida documental y mejora de procesos",
+            Objetivo = "Administrar la documentación institucional y asegurar que los procesos estén actualizados.",
+            Responsabilidades = "Alta, baja y modificación documental; versionado; coordinación de aprobaciones; revisión de solicitudes de cambio.",
+            Tareas = "Mantener metadata; preparar borradores; validar consistencia documental; publicar versiones aprobadas.",
+            Controles = "Control de vigencia; revisión de trazabilidad; validación de aprobaciones completas.",
+            Competencias = "Gestión por procesos, documentación normativa, control interno.",
+            ReportaA = "Gerencia de Procesos",
+            AreaId = procesos.Id,
+        }, ct);
+
+        var perfilCapital = await EnsureRoleAsync(db, new Role
+        {
+            Id = Guid.NewGuid(),
+            Nombre = "Especialista de capital humano",
+            Descripcion = "Administración de estructura organizacional, perfiles y funciones",
+            Objetivo = "Mantener actualizada la estructura, puestos, funciones y responsabilidades.",
+            Responsabilidades = "ABM de organigrama; descripción de puestos; asignación usuario-función; matriz de capacitación por función.",
+            Tareas = "Crear perfiles; actualizar responsabilidades; revisar reportes de capacitación; mantener líneas de reporte.",
+            Controles = "Vigencia de perfiles; usuarios sin función; documentación obligatoria por puesto.",
+            Competencias = "Gestión organizacional, perfiles de puesto, capacitación.",
+            ReportaA = "Gerencia de Capital Humano",
+            AreaId = capitalHumano.Id,
+        }, ct);
+
+        var perfilUsuario = await EnsureRoleAsync(db, new Role
+        {
+            Id = Guid.NewGuid(),
+            Nombre = "Usuario banco",
+            Descripcion = "Colaborador que consulta documentación y propone mejoras",
+            Objetivo = "Consultar procedimientos vigentes y cumplir la capacitación asignada.",
+            Responsabilidades = "Leer documentación obligatoria, aplicar procesos vigentes y proponer cambios cuando detecte desvíos.",
+            Tareas = "Buscar documentos; confirmar lecturas; usar el asistente; registrar propuestas de cambio.",
+            Controles = "Lecturas obligatorias; trazabilidad de consultas y propuestas.",
+            Competencias = "Conocimiento de procesos internos y uso de herramientas institucionales.",
+            ReportaA = "Jefatura del área",
+            AreaId = null,
+        }, ct);
+
+        var perfilAuditor = await EnsureRoleAsync(db, new Role
+        {
+            Id = Guid.NewGuid(),
+            Nombre = "Auditor interno",
+            Descripcion = "Evaluación independiente de controles y cumplimiento normativo",
+            Objetivo = "Evaluar en forma independiente el diseño y eficacia de controles.",
+            Responsabilidades = "Revisar procesos, evidencias, logs, tiempos de aprobación, vencimientos y hallazgos.",
+            Tareas = "Planificar revisiones; relevar evidencias; exportar información; registrar hallazgos.",
+            Controles = "Papeles de trabajo; trazabilidad de hallazgos; seguimiento de acciones correctivas.",
+            Competencias = "Auditoría interna, control interno, gestión de riesgos.",
+            ReportaA = "Comité de Auditoría",
+            AreaId = auditoria.Id,
+        }, ct);
+
+        await EnsureUserRoleAsync(db, procesosUser.Id, perfilProcesos.Id, ct);
+        await EnsureUserRoleAsync(db, capitalUser.Id, perfilCapital.Id, ct);
+        await EnsureUserRoleAsync(db, auditorUser.Id, perfilAuditor.Id, ct);
+        await EnsureUserRoleAsync(db, usuarioBanco.Id, perfilUsuario.Id, ct);
+
+        var adminRole = await db.Roles.FirstOrDefaultAsync(r => r.Nombre == "Administrador de sistemas", ct);
+        if (adminRole is not null)
+            await EnsureUserRoleAsync(db, adminUser.Id, adminRole.Id, ct);
+
+        var aprobadorRole = await db.Roles.FirstOrDefaultAsync(r => r.Nombre == "Analista de cumplimiento", ct);
+        if (aprobadorRole is not null)
+            await EnsureUserRoleAsync(db, aprobadorUser.Id, aprobadorRole.Id, ct);
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static async Task<Area> EnsureAreaAsync(ValoDocDbContext db, string nombre, CancellationToken ct)
+    {
+        var area = await db.Areas.FirstOrDefaultAsync(a => a.Nombre == nombre, ct);
+        if (area is not null) return area;
+
+        area = new Area { Id = Guid.NewGuid(), Nombre = nombre };
+        db.Areas.Add(area);
+        await db.SaveChangesAsync(ct);
+        return area;
+    }
+
+    private static async Task<User> EnsureUserAsync(ValoDocDbContext db, string nombre, string email, Guid areaId, CancellationToken ct)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
+        if (user is not null)
+        {
+            user.Nombre = nombre;
+            user.AreaId = areaId;
+            return user;
+        }
+
+        user = new User { Id = Guid.NewGuid(), Nombre = nombre, Email = email, AreaId = areaId };
+        db.Users.Add(user);
+        await db.SaveChangesAsync(ct);
+        return user;
+    }
+
+    private static async Task<Role> EnsureRoleAsync(ValoDocDbContext db, Role draft, CancellationToken ct)
+    {
+        var role = await db.Roles.FirstOrDefaultAsync(r => r.Nombre == draft.Nombre, ct);
+        if (role is null)
+        {
+            db.Roles.Add(draft);
+            await db.SaveChangesAsync(ct);
+            return draft;
+        }
+
+        role.Descripcion = draft.Descripcion;
+        role.Objetivo = draft.Objetivo;
+        role.Responsabilidades = draft.Responsabilidades;
+        role.Tareas = draft.Tareas;
+        role.Controles = draft.Controles;
+        role.Competencias = draft.Competencias;
+        role.ReportaA = draft.ReportaA;
+        role.AreaId = draft.AreaId;
+        return role;
+    }
+
+    private static async Task EnsureUserRoleAsync(ValoDocDbContext db, Guid userId, Guid roleId, CancellationToken ct)
+    {
+        if (await db.UserRoles.AnyAsync(ur => ur.UserId == userId && ur.RoleId == roleId, ct))
+            return;
+
+        db.UserRoles.Add(new UserRole { UserId = userId, RoleId = roleId });
     }
 }

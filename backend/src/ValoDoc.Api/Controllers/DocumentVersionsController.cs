@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ValoDoc.Api.Contracts;
+using ValoDoc.Api.Services;
 using ValoDoc.Domain.Entities;
 using ValoDoc.Domain.Enums;
 using ValoDoc.Infrastructure.Data;
@@ -14,11 +15,15 @@ public class DocumentVersionsController : ControllerBase
 {
     private readonly ValoDocDbContext _db;
     private readonly IFileStorage _storage;
+    private readonly AuditWriter _audit;
+    private readonly AppAccessService _access;
 
-    public DocumentVersionsController(ValoDocDbContext db, IFileStorage storage)
+    public DocumentVersionsController(ValoDocDbContext db, IFileStorage storage, AuditWriter audit, AppAccessService access)
     {
         _db = db;
         _storage = storage;
+        _audit = audit;
+        _access = access;
     }
 
     [HttpGet]
@@ -33,7 +38,10 @@ public class DocumentVersionsController : ControllerBase
             .OrderByDescending(v => v.FechaCreacion)
             .Select(v => new DocumentVersionDto(
                 v.Id, v.DocumentId, v.Version, v.Comentario,
-                v.Estado, v.UrlArchivo, v.CreadoPor, v.FechaCreacion))
+                v.Estado, v.UrlArchivo, v.CreadoPor, v.FechaCreacion,
+                v.OcrEngine, v.OcrConfidence,
+                v.TextoExtraido != null ? v.TextoExtraido.Length : null,
+                v.OcrProcesadoEn))
             .ToListAsync(ct);
 
         return Ok(versions);
@@ -49,6 +57,9 @@ public class DocumentVersionsController : ControllerBase
         [FromForm] string? comentario,
         CancellationToken ct)
     {
+        if (!await _access.CanManageDocumentsAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden cargar versiones documentales.");
+
         var doc = await _db.Documents.FirstOrDefaultAsync(d => d.Id == documentId, ct);
         if (doc is null) return NotFound();
 
@@ -87,12 +98,24 @@ public class DocumentVersionsController : ControllerBase
         }
         doc.UltimaModificacion = DateTimeOffset.UtcNow;
 
+        await _audit.AddAsync(
+            "version",
+            "Versión cargada",
+            documentId,
+            $"{versionEntity.Version}: {file.FileName}",
+            "DocumentVersion",
+            versionEntity.Id.ToString(),
+            ct);
+
         await _db.SaveChangesAsync(ct);
 
         return CreatedAtAction(nameof(List), new { documentId },
             new DocumentVersionDto(
                 versionEntity.Id, documentId, versionEntity.Version, versionEntity.Comentario,
-                versionEntity.Estado, versionEntity.UrlArchivo, versionEntity.CreadoPor, versionEntity.FechaCreacion));
+                versionEntity.Estado, versionEntity.UrlArchivo, versionEntity.CreadoPor, versionEntity.FechaCreacion,
+                versionEntity.OcrEngine, versionEntity.OcrConfidence,
+                versionEntity.TextoExtraido != null ? versionEntity.TextoExtraido.Length : null,
+                versionEntity.OcrProcesadoEn));
     }
 
     [HttpGet("{versionId:guid}/file")]

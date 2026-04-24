@@ -28,7 +28,18 @@ import { typeLabels, type DocumentType } from '@/data/documents'
 import { createDocument } from '@/api/documents'
 import { uploadVersion } from '@/api/versions'
 import { submitForReview } from '@/api/approvals'
-import { getAreas, getUsers, getMacroprocesos, type AreaRef, type UserRef, type MacroprocesoRef } from '@/api/meta'
+import { generateDraft } from '@/api/ai'
+import { extractOcr } from '@/api/ocr'
+import {
+  getAreas,
+  getUsers,
+  getMacroprocesos,
+  getProductos,
+  type AreaRef,
+  type UserRef,
+  type MacroprocesoRef,
+  type ProductoRef,
+} from '@/api/meta'
 
 type Method = 'upload' | 'scan' | 'ai'
 type FlowType = 'default' | 'custom'
@@ -44,10 +55,17 @@ interface FormState {
   macroprocesoId: string
   procesoId: string
   subprocesoId: string
+  productoId: string
+  criticidad: string
+  tags: string
+  urlFuente: string
+  sistemaAplicacion: string
   confidencial: boolean
   fechaVigencia: string
   proximaRevision: string
+  fechaVencimiento: string
   observaciones: string
+  aiObjetivo: string
   flow: FlowType
   areasAprobadoras: string[]
 }
@@ -57,19 +75,26 @@ export function NewDocument() {
   const [step, setStep] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [createdDocId, setCreatedDocId] = useState<string | null>(null)
+  const [initialVersionUploaded, setInitialVersionUploaded] = useState(false)
+  const [reviewSubmitted, setReviewSubmitted] = useState(false)
 
   const [areas, setAreas] = useState<AreaRef[]>([])
   const [users, setUsers] = useState<UserRef[]>([])
   const [macros, setMacros] = useState<MacroprocesoRef[]>([])
+  const [productos, setProductos] = useState<ProductoRef[]>([])
 
   useEffect(() => {
-    Promise.all([getAreas(), getUsers(), getMacroprocesos()])
-      .then(([a, u, m]) => {
+    Promise.all([getAreas(), getUsers(), getMacroprocesos(), getProductos()])
+      .then(([a, u, m, p]) => {
         setAreas(a)
         setUsers(u)
         setMacros(m)
+        setProductos(p)
       })
-      .catch(() => {})
+      .catch((e) => {
+        setSubmitError(e instanceof Error ? e.message : 'No pudimos cargar los datos maestros')
+      })
   }, [])
 
   const defaultApproverAreaIds = useMemo(() => {
@@ -88,10 +113,17 @@ export function NewDocument() {
     macroprocesoId: '',
     procesoId: '',
     subprocesoId: '',
+    productoId: '',
+    criticidad: '',
+    tags: '',
+    urlFuente: '',
+    sistemaAplicacion: '',
     confidencial: false,
     fechaVigencia: '',
     proximaRevision: '',
+    fechaVencimiento: '',
     observaciones: '',
+    aiObjetivo: '',
     flow: 'default',
     areasAprobadoras: [],
   })
@@ -99,7 +131,10 @@ export function NewDocument() {
   // Sync default approvers when areas load and flow is default
   useEffect(() => {
     if (form.flow === 'default' && defaultApproverAreaIds.length && form.areasAprobadoras.length === 0) {
-      setForm((prev) => ({ ...prev, areasAprobadoras: defaultApproverAreaIds }))
+      const timer = window.setTimeout(() => {
+        setForm((prev) => ({ ...prev, areasAprobadoras: defaultApproverAreaIds }))
+      }, 0)
+      return () => window.clearTimeout(timer)
     }
   }, [defaultApproverAreaIds, form.flow, form.areasAprobadoras.length])
 
@@ -110,7 +145,11 @@ export function NewDocument() {
   const selectedProceso = selectedMacro?.procesos.find((p) => p.id === form.procesoId)
 
   const canContinue = (() => {
-    if (step === 0) return !!form.method && (!!form.file || form.method !== 'upload')
+    if (step === 0) {
+      if (!form.method) return false
+      if (form.method === 'upload' || form.method === 'scan') return !!form.file
+      return !!form.aiObjetivo.trim()
+    }
     if (step === 1) return !!form.tipo && !!form.codigo && !!form.titulo && !!form.areaId && !!form.ownerId
     return form.areasAprobadoras.length > 0
   })()
@@ -119,34 +158,73 @@ export function NewDocument() {
     if (!form.tipo || !form.areaId || !form.ownerId) return
     setSubmitting(true)
     setSubmitError(null)
+    let documentId = createdDocId
     try {
-      const created = await createDocument({
-        codigo: form.codigo,
-        titulo: form.titulo,
-        tipo: form.tipo,
-        areaId: form.areaId,
-        ownerId: form.ownerId,
-        macroprocesoId: form.macroprocesoId || null,
-        procesoId: form.procesoId || null,
-        subprocesoId: form.subprocesoId || null,
-        confidencial: form.confidencial,
-        fechaVigencia: form.fechaVigencia || null,
-        proximaRevision: form.proximaRevision || null,
-        observaciones: form.observaciones || null,
-      })
-
-      if (form.method === 'upload' && form.file) {
-        await uploadVersion(created.id, form.file, '1.0', 'Primera carga').catch(() => {})
+      if (!documentId) {
+        const created = await createDocument({
+          codigo: form.codigo,
+          titulo: form.titulo,
+          tipo: form.tipo,
+          areaId: form.areaId,
+          ownerId: form.ownerId,
+          macroprocesoId: form.macroprocesoId || null,
+          procesoId: form.procesoId || null,
+          subprocesoId: form.subprocesoId || null,
+          productoId: form.productoId || null,
+          confidencial: form.confidencial,
+          criticidad: form.criticidad || null,
+          tags: form.tags || null,
+          urlFuente: form.urlFuente || null,
+          sistemaAplicacion: form.sistemaAplicacion || null,
+          fechaVigencia: form.fechaVigencia || null,
+          proximaRevision: form.proximaRevision || null,
+          fechaVencimiento: form.fechaVencimiento || null,
+          observaciones: form.observaciones || null,
+        })
+        documentId = created.id
+        setCreatedDocId(created.id)
       }
 
-      if (form.areasAprobadoras.length > 0) {
-        await submitForReview(created.id, form.areasAprobadoras, form.flow === 'custom').catch(() => {})
+      if (!initialVersionUploaded) {
+        if ((form.method === 'upload' || form.method === 'scan') && form.file) {
+          const uploaded = await uploadVersion(
+            documentId,
+            form.file,
+            '1.0',
+            form.method === 'scan' ? 'Primera carga con OCR' : 'Primera carga'
+          )
+          if (form.method === 'scan') {
+            await extractOcr(documentId, uploaded.id)
+          }
+        } else if (form.method === 'ai') {
+          const objetivo = [
+            form.aiObjetivo.trim(),
+            form.titulo.trim(),
+            form.observaciones.trim(),
+          ].filter(Boolean).join('\n\n')
+          const draft = await generateDraft(typeLabels[form.tipo], objetivo)
+          const file = new File(
+            [draft.draft],
+            `${safeFileName(form.codigo || 'documento')}-borrador.md`,
+            { type: 'text/markdown' }
+          )
+          await uploadVersion(documentId, file, '1.0', draft.isMock ? 'Borrador IA mock' : 'Borrador generado con IA')
+        }
+        setInitialVersionUploaded(true)
       }
 
-      navigate(`/documentos/${created.id}`)
+      if (form.areasAprobadoras.length > 0 && !reviewSubmitted) {
+        await submitForReview(documentId, form.areasAprobadoras, form.flow === 'custom')
+        setReviewSubmitted(true)
+      }
+
+      navigate(`/documentos/${documentId}`)
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Error al crear el documento'
-      setSubmitError(msg)
+      const partial = documentId
+        ? ' El documento base ya fue creado; podes volver a intentar completar la carga o abrirlo desde la biblioteca.'
+        : ''
+      setSubmitError(`${msg}${partial}`)
     } finally {
       setSubmitting(false)
     }
@@ -191,6 +269,7 @@ export function NewDocument() {
             areas={areas}
             users={users}
             macros={macros}
+            productos={productos}
             selectedMacro={selectedMacro}
             selectedProceso={selectedProceso}
           />
@@ -245,7 +324,9 @@ export function NewDocument() {
               loading={submitting}
               leftIcon={<Check className="h-4 w-4" />}
             >
-              {form.method === 'upload' && form.file ? 'Crear y enviar a revisión' : 'Crear documento'}
+              {form.method === 'upload' || form.method === 'scan' || form.method === 'ai'
+                ? 'Crear y enviar a revisión'
+                : 'Crear documento'}
             </Button>
           )}
         </div>
@@ -312,8 +393,8 @@ function StepMethod({
 }) {
   const methods: { id: Method; label: string; desc: string; icon: LucideIcon; tag?: string }[] = [
     { id: 'upload', label: 'Subir archivo existente', desc: 'Word, PDF o imagen ya redactada por un autor o área.', icon: Upload },
-    { id: 'scan', label: 'Escanear con OCR', desc: 'Documentos físicos o escaneos que se transforman a texto editable.', icon: ScanLine, tag: 'Azure Doc Intelligence' },
-    { id: 'ai', label: 'Generar con IA', desc: 'Partí de una plantilla y unas notas. El asistente arma el borrador.', icon: Sparkles, tag: 'Claude API' },
+    { id: 'scan', label: 'Escanear con OCR', desc: 'Documentos físicos o escaneos que se transforman a texto editable.', icon: ScanLine, tag: 'Tesseract/PdfPig' },
+    { id: 'ai', label: 'Generar con IA', desc: 'Partí de una plantilla y unas notas. El asistente arma el borrador.', icon: Sparkles, tag: 'Ollama' },
   ]
 
   return (
@@ -358,16 +439,29 @@ function StepMethod({
 
       {form.method === 'upload' && <DropZone file={form.file} onChange={(f) => update('file', f)} />}
       {form.method === 'scan' && (
-        <InfoCard
-          title="Conectá tu scanner o arrastrá un escaneo"
-          text="ValoDoc procesará el archivo con OCR para extraer texto editable. Soportado: PDF, TIFF, PNG, JPG. Máx. 50 MB. Endpoint pendiente."
-        />
+        <div className="space-y-4">
+          <DropZone file={form.file} onChange={(f) => update('file', f)} />
+          <InfoCard
+            title="OCR al crear la primera versión"
+            text="El archivo se sube como versión 1.0 y luego se procesa con el motor OCR configurado. Soportado: PDF, TIFF, PNG, JPG. Máx. 50 MB."
+          />
+        </div>
       )}
       {form.method === 'ai' && (
-        <InfoCard
-          title="Generá un borrador inicial con IA"
-          text="Esta opción se habilita en la Fase 3 (IA / OCR). Por ahora usá Subir archivo para el POC."
-        />
+        <div className="bg-paper-elevated border border-ink-200 rounded-md p-5">
+          <FormField label="Objetivo del borrador" required hint="Indicá alcance, destinatarios, controles y pasos esperados.">
+            <Textarea
+              value={form.aiObjetivo}
+              onChange={(e) => update('aiObjetivo', e.target.value)}
+              rows={5}
+              placeholder="Ej: procedimiento para alta de cuentas sueldo, con validaciones de Legales, Cumplimiento y Operaciones..."
+            />
+          </FormField>
+          <InfoCard
+            title="Borrador versionado"
+            text="Al finalizar, ValoDoc genera un archivo Markdown como versión 1.0 usando el servicio IA configurado."
+          />
+        </div>
       )}
     </div>
   )
@@ -458,6 +552,7 @@ function StepMetadata({
   areas,
   users,
   macros,
+  productos,
   selectedMacro,
   selectedProceso,
 }: {
@@ -466,6 +561,7 @@ function StepMetadata({
   areas: AreaRef[]
   users: UserRef[]
   macros: MacroprocesoRef[]
+  productos: ProductoRef[]
   selectedMacro: MacroprocesoRef | undefined
   selectedProceso: MacroprocesoRef['procesos'][number] | undefined
 }) {
@@ -529,7 +625,7 @@ function StepMetadata({
             update('subprocesoId', '')
           }}
         >
-          <option value="">—</option>
+          <option value="">-</option>
           {macros.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
         </Select>
       </FormField>
@@ -565,11 +661,49 @@ function StepMetadata({
         </Select>
       </FormField>
 
+      <FormField label="Producto / servicio" htmlFor="producto">
+        <Select
+          id="producto"
+          value={form.productoId}
+          onChange={(e) => update('productoId', e.target.value)}
+        >
+          <option value="">—</option>
+          {productos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+        </Select>
+      </FormField>
+
+      <FormField label="Sistema / aplicacion" htmlFor="sistema">
+        <Input
+          id="sistema"
+          value={form.sistemaAplicacion}
+          onChange={(e) => update('sistemaAplicacion', e.target.value)}
+          placeholder="Core bancario, CRM, AML..."
+        />
+      </FormField>
+
       <div className="col-span-2 pt-2">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-500 mb-3">
           Control de vigencia y clasificación
         </h3>
       </div>
+
+      <FormField label="Criticidad" htmlFor="criticidad">
+        <Select id="criticidad" value={form.criticidad} onChange={(e) => update('criticidad', e.target.value)}>
+          <option value="">-</option>
+          <option value="alta">Alta</option>
+          <option value="media">Media</option>
+          <option value="baja">Baja</option>
+        </Select>
+      </FormField>
+
+      <FormField label="URL fuente" htmlFor="urlFuente">
+        <Input
+          id="urlFuente"
+          value={form.urlFuente}
+          onChange={(e) => update('urlFuente', e.target.value)}
+          placeholder="SharePoint, carpeta o sistema origen"
+        />
+      </FormField>
 
       <FormField label="Fecha de vigencia" htmlFor="fv">
         <Input
@@ -588,6 +722,25 @@ function StepMetadata({
           value={form.proximaRevision}
           onChange={(e) => update('proximaRevision', e.target.value)}
           leftIcon={<Calendar className="h-4 w-4" />}
+        />
+      </FormField>
+
+      <FormField label="Fecha de vencimiento" htmlFor="fven">
+        <Input
+          id="fven"
+          type="date"
+          value={form.fechaVencimiento}
+          onChange={(e) => update('fechaVencimiento', e.target.value)}
+          leftIcon={<Calendar className="h-4 w-4" />}
+        />
+      </FormField>
+
+      <FormField label="Tags" className="col-span-2" htmlFor="tags">
+        <Input
+          id="tags"
+          value={form.tags}
+          onChange={(e) => update('tags', e.target.value)}
+          placeholder="credito, BCRA, onboarding..."
         />
       </FormField>
 
@@ -811,4 +964,12 @@ function Summary({ label, value, mono, span }: { label: string; value: string; m
       <p className={cn('text-paper mt-1', mono && 'font-mono text-sm tabular-nums')}>{value}</p>
     </div>
   )
+}
+
+function safeFileName(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'documento'
 }

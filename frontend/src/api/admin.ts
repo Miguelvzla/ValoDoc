@@ -4,6 +4,14 @@ export interface Role {
   id: string
   nombre: string
   descripcion: string | null
+  objetivo: string | null
+  responsabilidades: string | null
+  tareas: string | null
+  controles: string | null
+  competencias: string | null
+  reportaA: string | null
+  vigenteDesde: string | null
+  vigenteHasta: string | null
   areaId: string | null
   areaNombre: string | null
   userCount: number
@@ -13,6 +21,14 @@ export interface Role {
 export interface CreateRolePayload {
   nombre: string
   descripcion?: string | null
+  objetivo?: string | null
+  responsabilidades?: string | null
+  tareas?: string | null
+  controles?: string | null
+  competencias?: string | null
+  reportaA?: string | null
+  vigenteDesde?: string | null
+  vigenteHasta?: string | null
   areaId?: string | null
 }
 

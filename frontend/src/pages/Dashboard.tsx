@@ -9,9 +9,9 @@ import {
   ArrowUpRight,
   ChevronRight,
   Calendar,
+  Plus,
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardBody, CardDescription } from '@/components/ui/Card'
-import { Button } from '@/components/ui/Button'
 import { StatusPill } from '@/components/ui/StatusPill'
 import { typeLabels } from '@/data/documents'
 import { formatDateLong, cn } from '@/lib/utils'
@@ -45,7 +45,8 @@ export function Dashboard() {
   return (
     <div className="max-w-[1440px] mx-auto px-8 py-10 animate-fade-in">
       {/* Hero editorial */}
-      <header className="mb-10 pb-8 border-b border-ink-200">
+      <header className="mb-10 pb-8 border-b border-ink-200 flex items-start justify-between gap-8">
+        <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-accent-700 mb-3">
           Tablero · Lunes 20 de abril, 2026
         </p>
@@ -63,6 +64,14 @@ export function Dashboard() {
             <span className="italic text-ink-500"> Tu bandeja está al día.</span>
           )}
         </h1>
+        </div>
+        <Link
+          to="/documentos/nuevo"
+          className="mt-2 shrink-0 inline-flex h-9 items-center justify-center gap-2 rounded-md bg-accent-700 px-4 text-sm font-medium text-white transition-colors hover:bg-accent-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-paper active:scale-[0.98]"
+        >
+          <Plus className="h-4 w-4" />
+          Nuevo documento
+        </Link>
       </header>
 
       {/* KPIs */}
@@ -77,6 +86,7 @@ export function Dashboard() {
           }
           icon={CheckCircle2}
           accent="approved"
+          to="/documentos?estado=approved"
         />
         <KpiCard
           label="En revisión"
@@ -84,6 +94,7 @@ export function Dashboard() {
           delta={inbox.length > 0 ? `${inbox.length} en tu bandeja` : 'esperando aprobación'}
           icon={Clock}
           accent="review"
+          to="/documentos?estado=review"
         />
         <KpiCard
           label="Por vencer 30d"
@@ -91,6 +102,7 @@ export function Dashboard() {
           delta={stats && stats.vencidos > 0 ? `${stats.vencidos} ya vencidos` : 'próximas revisiones'}
           icon={AlertTriangle}
           accent={stats && stats.vencidos > 0 ? 'pending' : 'review'}
+          to="/documentos?vencimiento=30"
         />
         <KpiCard
           label="Cumplimiento"
@@ -193,9 +205,13 @@ export function Dashboard() {
                   Últimos cambios en documentos que sigo o administro
                 </CardDescription>
               </div>
-              <Button variant="ghost" size="sm" rightIcon={<ChevronRight className="h-3.5 w-3.5" />}>
+              <Link
+                to="/documentos"
+                className="inline-flex h-7 items-center justify-center gap-1 rounded-sm px-3 text-xs font-medium text-ink-700 transition-colors hover:bg-ink-100 hover:text-ink-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+              >
                 Ver todos
-              </Button>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Link>
             </CardHeader>
             <div className="border-t border-ink-100">
               <table className="w-full text-sm">
@@ -345,9 +361,10 @@ interface KpiProps {
   trend?: 'up' | 'down'
   icon: typeof FileText
   accent: 'approved' | 'review' | 'pending' | 'brand'
+  to?: string
 }
 
-function KpiCard({ label, value, delta, trend, icon: Icon, accent }: KpiProps) {
+function KpiCard({ label, value, delta, trend, icon: Icon, accent, to }: KpiProps) {
   const accentStyles = {
     approved: 'bg-status-approved-soft text-emerald-900',
     review: 'bg-status-review-soft text-amber-900',
@@ -355,8 +372,8 @@ function KpiCard({ label, value, delta, trend, icon: Icon, accent }: KpiProps) {
     brand: 'bg-accent-100 text-accent-900',
   }[accent]
 
-  return (
-    <div className="bg-paper-elevated border border-ink-200 rounded-md p-5 flex flex-col">
+  const content = (
+    <div className="bg-paper-elevated border border-ink-200 rounded-md p-5 flex flex-col transition-[border-color,transform,background-color] group-hover:border-accent-500 group-hover:-translate-y-0.5">
       <div className="flex items-start justify-between mb-4">
         <span className={`inline-flex h-8 w-8 rounded items-center justify-center ${accentStyles}`}>
           <Icon className="h-4 w-4" />
@@ -373,5 +390,17 @@ function KpiCard({ label, value, delta, trend, icon: Icon, accent }: KpiProps) {
       <p className="h-display text-h1 text-ink-950 tabular-nums">{value}</p>
       <p className="text-xs text-ink-500 mt-2">{delta}</p>
     </div>
+  )
+
+  if (!to) return content
+
+  return (
+    <Link
+      to={to}
+      className="group block rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-paper"
+      aria-label={`Ver documentos: ${label}`}
+    >
+      {content}
+    </Link>
   )
 }

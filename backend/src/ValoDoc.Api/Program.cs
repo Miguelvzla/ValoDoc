@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Prometheus;
 using Serilog;
 using ValoDoc.Infrastructure;
 using ValoDoc.Infrastructure.Data;
@@ -45,6 +46,8 @@ builder.Services.AddSwaggerGen(o =>
 builder.Services.AddValoDocInfrastructure(builder.Configuration);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ValoDoc.Api.Services.CurrentUserResolver>();
+builder.Services.AddScoped<ValoDoc.Api.Services.AppAccessService>();
+builder.Services.AddScoped<ValoDoc.Api.Services.AuditWriter>();
 
 // ---- Autenticación ----
 // Si Keycloak:Authority está configurado, validamos JWT contra Keycloak.
@@ -65,9 +68,15 @@ if (!string.IsNullOrWhiteSpace(keycloakAuthority))
     builder.Services.AddAuthorization();
 }
 
-// AI service — Claude si hay API key, mock si no
+// AI service: camino open-source por Ollama, Anthropic opcional, mock como fallback.
+var aiProvider = builder.Configuration["Ai:Provider"];
 var anthropicKey = builder.Configuration["Anthropic:ApiKey"];
-if (!string.IsNullOrWhiteSpace(anthropicKey))
+if (string.Equals(aiProvider, "ollama", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddHttpClient<ValoDoc.Api.Services.IAiService, ValoDoc.Api.Services.OllamaAiService>();
+}
+else if (string.Equals(aiProvider, "anthropic", StringComparison.OrdinalIgnoreCase) ||
+         !string.IsNullOrWhiteSpace(anthropicKey))
 {
     builder.Services.AddSingleton<ValoDoc.Api.Services.IAiService, ValoDoc.Api.Services.ClaudeAiService>();
 }
@@ -75,6 +84,16 @@ else
 {
     builder.Services.AddSingleton<ValoDoc.Api.Services.IAiService, ValoDoc.Api.Services.MockAiService>();
 }
+
+if (string.Equals(builder.Configuration["Embeddings:Provider"], "ollama", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddHttpClient<ValoDoc.Api.Services.IEmbeddingService, ValoDoc.Api.Services.OllamaEmbeddingService>();
+}
+else
+{
+    builder.Services.AddSingleton<ValoDoc.Api.Services.IEmbeddingService, ValoDoc.Api.Services.DisabledEmbeddingService>();
+}
+builder.Services.AddHttpClient<ValoDoc.Api.Services.IRagIndexService, ValoDoc.Api.Services.QdrantRagIndexService>();
 
 builder.Services.AddCors(o => o.AddPolicy(CorsPolicyName, p =>
 {
@@ -105,11 +124,13 @@ app.UseSerilogRequestLogging(options =>
     };
 });
 app.UseCors(CorsPolicyName);
+app.UseHttpMetrics();
 if (!string.IsNullOrWhiteSpace(keycloakAuthority))
 {
     app.UseAuthentication();
 }
 app.UseAuthorization();
+app.MapMetrics();
 app.MapControllers();
 
 // ----- Seed on startup -----

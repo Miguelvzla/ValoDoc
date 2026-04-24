@@ -10,4 +10,8 @@ public record DocumentVersionDto(
     DocumentStatus Estado,
     string? UrlArchivo,
     string? CreadoPor,
-    DateTimeOffset FechaCreacion);
+    DateTimeOffset FechaCreacion,
+    string? OcrEngine,
+    double? OcrConfidence,
+    int? TextoExtraidoCaracteres,
+    DateTimeOffset? OcrProcesadoEn);

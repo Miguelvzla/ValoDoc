@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ValoDoc.Api.Contracts;
+using ValoDoc.Api.Services;
 using ValoDoc.Domain.Entities;
 using ValoDoc.Domain.Enums;
 using ValoDoc.Infrastructure.Data;
@@ -12,7 +13,14 @@ namespace ValoDoc.Api.Controllers;
 public class DocumentApprovalsController : ControllerBase
 {
     private readonly ValoDocDbContext _db;
-    public DocumentApprovalsController(ValoDocDbContext db) => _db = db;
+    private readonly AuditWriter _audit;
+    private readonly AppAccessService _access;
+    public DocumentApprovalsController(ValoDocDbContext db, AuditWriter audit, AppAccessService access)
+    {
+        _db = db;
+        _audit = audit;
+        _access = access;
+    }
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<DocumentApprovalDto>>> List(Guid documentId, CancellationToken ct)
@@ -52,8 +60,17 @@ public class DocumentApprovalsController : ControllerBase
         if (approval.Estado != ApprovalStatus.Pendiente)
             return Conflict(new { error = "La aprobación ya fue registrada previamente" });
 
+        if (!await _access.CanDecideApprovalAsync(approval.AreaId, approval.UsuarioId, ct))
+            return _access.Forbidden("Solo el usuario asignado, el área aprobadora o Admin sistema pueden registrar esta decisión.");
+
         if (request.Decision == ApprovalStatus.Rechazado && string.IsNullOrWhiteSpace(request.Comentario))
             return BadRequest(new { error = "El rechazo requiere un comentario" });
+
+        var earliestPendingOrder = await _db.DocumentApprovals
+            .Where(a => a.DocumentId == documentId && a.Estado == ApprovalStatus.Pendiente)
+            .MinAsync(a => (int?)a.Orden, ct);
+        if (earliestPendingOrder.HasValue && approval.Orden > earliestPendingOrder.Value)
+            return Conflict(new { error = "Hay aprobaciones previas pendientes en el flujo secuencial" });
 
         approval.Estado = request.Decision;
         approval.Comentario = request.Comentario;
@@ -106,6 +123,14 @@ public class DocumentApprovalsController : ControllerBase
         }
 
         approval.Document.UltimaModificacion = DateTimeOffset.UtcNow;
+        await _audit.AddAsync(
+            "workflow",
+            request.Decision == ApprovalStatus.Aprobado ? "Aprobación registrada" : "Rechazo registrado",
+            documentId,
+            approval.Area.Nombre,
+            "DocumentApproval",
+            approval.Id.ToString(),
+            ct);
         await _db.SaveChangesAsync(ct);
 
         return Ok(new DocumentApprovalDto(
@@ -120,6 +145,9 @@ public class DocumentApprovalsController : ControllerBase
         [FromBody] SubmitForReviewRequest request,
         CancellationToken ct)
     {
+        if (!await _access.CanManageDocumentsAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden enviar documentación a revisión.");
+
         var doc = await _db.Documents.FirstOrDefaultAsync(d => d.Id == documentId, ct);
         if (doc is null) return NotFound();
 
@@ -170,6 +198,15 @@ public class DocumentApprovalsController : ControllerBase
 
         doc.Estado = DocumentStatus.Review;
         doc.UltimaModificacion = DateTimeOffset.UtcNow;
+
+        await _audit.AddAsync(
+            "workflow",
+            "Documento enviado a revisión",
+            documentId,
+            $"{createdForAreas.Count} áreas aprobadoras",
+            "Document",
+            doc.Id.ToString(),
+            ct);
 
         await _db.SaveChangesAsync(ct);
         return NoContent();

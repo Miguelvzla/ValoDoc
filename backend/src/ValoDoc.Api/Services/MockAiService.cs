@@ -12,8 +12,8 @@ public class MockAiService : IAiService
             $"Entendí tu pregunta: *\"{question.Trim()}\"*.\n\n" +
             (docs.Count > 0
                 ? $"Encontré {docs.Count} documento{(docs.Count == 1 ? "" : "s")} potencialmente relevante{(docs.Count == 1 ? "" : "s")} en la biblioteca ({docRefs})." +
-                  " Para obtener una respuesta real con análisis y citas, configurá `Anthropic:ApiKey` en `appsettings.Development.json` o como variable de entorno."
-                : "No encontré documentos coincidentes por título o código. Probá con otros términos.");
+                  " Para obtener una respuesta real con análisis y citas, configurá `Ai:Provider=ollama` para IA local o `Anthropic:ApiKey` como conector opcional."
+                : "No encontré documentación suficiente en ValoDoc para responder con respaldo documental.");
 
         return Task.FromResult(new ChatAnswer(
             answer,
@@ -27,7 +27,7 @@ public class MockAiService : IAiService
             : observaciones.Length > 280 ? observaciones[..280] + "…" : observaciones;
         return Task.FromResult(
             $"**Resumen automático (mock) de \"{titulo}\":**\n\n{body}\n\n" +
-            "_Para generar un resumen real con Claude, configurá `Anthropic:ApiKey`._");
+            "_Para generar un resumen real, configurá `Ai:Provider=ollama` o un conector externo._");
     }
 
     public Task<string> GenerateDraftAsync(string tipoDocumento, string objetivo, CancellationToken ct)
@@ -39,6 +39,6 @@ public class MockAiService : IAiService
             "## 2. Alcance\n_Completar._\n\n" +
             "## 3. Responsabilidades\n_Completar._\n\n" +
             "## 4. Procedimiento\n_Completar._\n\n" +
-            "---\n_Este borrador fue generado en modo mock. Configurá `Anthropic:ApiKey` para generación real con Claude._");
+            "---\n_Este borrador fue generado en modo mock. Configurá `Ai:Provider=ollama` para generación local real._");
     }
 }

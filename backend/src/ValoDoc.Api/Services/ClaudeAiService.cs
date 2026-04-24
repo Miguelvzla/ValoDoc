@@ -97,10 +97,12 @@ public class ClaudeAiService : IAiService
         sb.AppendLine();
         sb.AppendLine("REGLAS:");
         sb.AppendLine("1. Respondé ÚNICAMENTE con información presente en los documentos del contexto.");
-        sb.AppendLine("2. Si la información no está en los documentos, decilo explícitamente. No inventes.");
-        sb.AppendLine("3. Al citar, mencioná el CÓDIGO del documento (ej: PRO-CRED-001).");
-        sb.AppendLine("4. Usá listas cuando ayude a la claridad.");
-        sb.AppendLine("5. Si la pregunta excede el alcance documental, sugerí con quién consultar.");
+        sb.AppendLine("2. No uses conocimiento general, memoria del modelo, internet ni supuestos para completar huecos.");
+        sb.AppendLine("3. Si la información no está en los documentos, decilo explícitamente. No inventes.");
+        sb.AppendLine("4. Al citar, mencioná el CÓDIGO del documento (ej: PRO-CRED-001).");
+        sb.AppendLine("5. No cites documentos que no aparezcan en el contexto.");
+        sb.AppendLine("6. Usá listas cuando ayude a la claridad.");
+        sb.AppendLine("7. Si la pregunta excede el alcance documental, sugerí con quién consultar.");
         sb.AppendLine();
 
         if (docs.Count == 0)

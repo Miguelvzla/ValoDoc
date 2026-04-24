@@ -35,4 +35,12 @@ public class MetaController : ControllerBase
                 })
             })
             .ToListAsync(ct));
+
+    [HttpGet("productos")]
+    public async Task<IActionResult> Productos(CancellationToken ct) =>
+        Ok(await _db.Productos
+            .Where(p => p.Activo)
+            .OrderBy(p => p.Nombre)
+            .Select(p => new { p.Id, p.Nombre, p.Descripcion })
+            .ToListAsync(ct));
 }

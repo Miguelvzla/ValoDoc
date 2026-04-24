@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ValoDoc.Api.Contracts;
+using ValoDoc.Api.Services;
 using ValoDoc.Domain.Entities;
 using ValoDoc.Infrastructure.Data;
 
@@ -11,7 +12,14 @@ namespace ValoDoc.Api.Controllers;
 public class DocumentRolesController : ControllerBase
 {
     private readonly ValoDocDbContext _db;
-    public DocumentRolesController(ValoDocDbContext db) => _db = db;
+    private readonly AuditWriter _audit;
+    private readonly AppAccessService _access;
+    public DocumentRolesController(ValoDocDbContext db, AuditWriter audit, AppAccessService access)
+    {
+        _db = db;
+        _audit = audit;
+        _access = access;
+    }
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<DocumentRoleDto>>> List(Guid documentId, CancellationToken ct)
@@ -32,6 +40,9 @@ public class DocumentRolesController : ControllerBase
     [HttpPut]
     public async Task<IActionResult> Set(Guid documentId, [FromBody] SetDocumentRolesRequest request, CancellationToken ct)
     {
+        if (!await _access.CanManageDocumentFunctionAssignmentsAsync(ct))
+            return _access.Forbidden("Solo Procesos, Capital Humano o Admin sistema pueden vincular documentación obligatoria a funciones.");
+
         if (!await _db.Documents.AnyAsync(d => d.Id == documentId, ct)) return NotFound();
 
         var validRoleIds = await _db.Roles
@@ -55,6 +66,14 @@ public class DocumentRolesController : ControllerBase
             });
         }
 
+        await _audit.AddAsync(
+            "capacitacion",
+            "Funciones vinculadas al documento",
+            documentId,
+            $"{request.Assignments.Count} funciones",
+            "DocumentRole",
+            documentId.ToString(),
+            ct);
         await _db.SaveChangesAsync(ct);
         return NoContent();
     }

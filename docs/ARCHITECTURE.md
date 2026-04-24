@@ -11,9 +11,11 @@ Resumen de alto nivel de cómo están conectadas las piezas.
 | ORM | EF Core 8 |
 | Base de datos | SQL Server (Express en dev) |
 | Auth | Keycloak 25 (OIDC) con fallback mock |
-| Storage | S3-compatible (MinIO en dev, Azure Blob / AWS S3 en prod) |
-| IA | Anthropic Claude (opus-4-7) con fallback mock |
-| OCR | Stub (reemplazable por Azure Document Intelligence) |
+| Storage | S3-compatible (MinIO en base self-hosted; Azure Blob / AWS S3 opcional) |
+| IA | Ollama local / Anthropic opcional / fallback mock |
+| OCR | Tesseract + PdfPig (OCRmyPDF / Apache Tika como extensiones open source) |
+| RAG | Qdrant + embeddings Ollama, con fallback por keywords |
+| Observabilidad | Prometheus `/metrics` + Grafana |
 
 ## Solución backend
 
@@ -31,9 +33,9 @@ backend/
 │   └── ValoDoc.Infrastructure/   — EF Core, storage, OCR
 │       ├── Data/                 — DbContext + Migrations + SeedData
 │       ├── Storage/              — IFileStorage, LocalFileStorage, S3FileStorage
-│       └── Ocr/                  — IOcrService, StubOcrService
+│       └── Ocr/                  — IOcrService, Tesseract/PdfPig/Stub providers
 └── tests/
-    └── ValoDoc.Tests/            — xUnit, 19 tests
+    └── ValoDoc.Tests/            — xUnit, 23 tests
 ```
 
 ## Dominio
@@ -53,6 +55,7 @@ Document ──── 1:N ──── DocumentVersion   (historial inmutable)
 
 TrainingProgress  (User × Document + VersionLeida)
 Notification      (per-User, con DocumentId opcional)
+AuditEvent        (append-only operativo por documento/usuario)
 ```
 
 ## Flujos principales
@@ -130,42 +133,62 @@ Usuario → /asistente → input
 Frontend → POST /api/ai/chat { question }
 Backend:
   - Extrae keywords de la pregunta
-  - FindRelevantDocuments: top 6 por scoring (código 3pt, título 2pt, observaciones 1pt)
+  - Si RAG esta habilitado, consulta Qdrant con embeddings locales
+  - Si RAG no esta habilitado, usa top 6 por scoring (codigo 3pt, titulo 2pt, observaciones 1pt)
+  - Si no encuentra documentos relevantes, NO llama al modelo y responde sin fuentes
   - Pasa al modelo como system prompt estructurado
-  - Claude responde con citas
+  - Ollama responde con citas cuando `Ai:Provider=ollama`
 
-Si Anthropic:ApiKey no está seteado → MockAiService responde con canned text.
+Si `Ai:Provider` queda en `mock`, `MockAiService` responde texto de demo solo cuando hay contexto documental. Anthropic queda como conector opcional, no como dependencia base.
+
+Regla de endurecimiento: el chat no navega internet ni usa conocimiento general como fuente. Cuando no hay evidencia en ValoDoc, el backend corta antes de invocar IA y devuelve: "No encontre documentacion suficiente en ValoDoc...".
 ```
 
-## Puntos de extensión (swap por implementación real)
+### Auditoría
 
-| Hoy | Prod |
+```
+Mutación funcional → AuditWriter
+  ├── Documento creado / actualizado / dado de baja
+  ├── Versión cargada / OCR procesado
+  ├── Enviado a revisión / aprobado / rechazado
+  └── Lectura obligatoria confirmada / roles vinculados
+
+Frontend:
+  /auditoria → GET /api/auditoria
+  /documentos/{id} / pestaña Auditoría → GET /api/auditoria?documentId=...
+```
+
+## Puntos de extensión
+
+| Base actual | Extension opcional |
 |---|---|
-| `LocalFileStorage` / MinIO | Azure Blob con Immutable Policies |
-| `StubOcrService` | `AzureDocIntelligenceOcrService` (impl nueva, mismo `IOcrService`) |
+| `LocalFileStorage` / MinIO | Azure Blob o AWS S3 si se decide operar en cloud |
+| `TesseractOcrService` / `PdfPigOcrService` | OCRmyPDF / Apache Tika / Azure opcional (mismo `IOcrService`) |
 | Mock `X-User-Email` | JWT Keycloak (ya listo, solo setear `Keycloak:Authority`) |
-| RAG por keyword scoring | Embeddings + vector store (pgvector / Azure AI Search) |
+| RAG por keyword scoring | Qdrant + Ollama embeddings |
 | SMTP notificaciones | `INotificationChannel` + SendGrid/SES/SMTP |
 | Full-text search LIKE | SQL Server FTS index / Elasticsearch |
 
 Todos los servicios están detrás de interfaces (`IFileStorage`, `IOcrService`, `IAiService`): swap es clase nueva + 1 línea de DI, sin tocar controllers ni dominio.
 
-## Observabilidad futura
+## Observabilidad
 
-- **Serilog + Seq** (on-prem) o **Application Insights** (Azure)
-- Métricas de tiempo de upload / download / OCR por engine
-- Audit log inmutable con hash-chain (BCRA)
+- `/metrics` expuesto desde ASP.NET para Prometheus.
+- Prometheus y Grafana incluidos en `infra/docker-compose.yml`.
+- Seq se conserva como herramienta dev de logs.
+- Pendiente: métricas especificas de upload / download / OCR por engine.
+- Pendiente: hash-chain sobre `AuditEvents` para evidencia anti-manipulacion.
 
 ## Cumplimiento BCRA
 
 Piezas ya implementadas:
 - Versionado nativo S3 (cada versión es inmutable por diseño del bucket)
-- Auditoría append-only derivada de DocumentVersions + DocumentApprovals + Notifications
+- Auditoría append-only vía AuditEvent + eventos históricos derivados
 - Estados documentales formales (Draft → Review → Approved → Obsolete)
 - Fechas de vigencia y próxima revisión obligatorias
 
 Pendiente para certificación:
 - Retención configurable por tipo documental (hoy el bucket retiene todo)
-- Firma digital cualificada en aprobaciones (hoy es clic)
+- Hash-chain sobre `AuditEvents`
 - Backup automático a región secundaria
 - Reporte exportable para auditoría externa

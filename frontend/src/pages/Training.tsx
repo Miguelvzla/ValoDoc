@@ -23,10 +23,14 @@ import {
   type TrainingItem,
 } from '@/api/training'
 import { typeLabels } from '@/data/documents'
+import { useAuth } from '@/contexts/AuthContext'
+import { canViewTrainingDashboard } from '@/lib/access'
 
 type Tab = 'me' | 'dashboard'
 
 export function Training() {
+  const { user } = useAuth()
+  const mayViewDashboard = canViewTrainingDashboard(user)
   const [tab, setTab] = useState<Tab>('me')
 
   return (
@@ -46,10 +50,12 @@ export function Training() {
 
       <div className="flex items-center gap-1 mb-6 border-b border-ink-200">
         <TabButton active={tab === 'me'} onClick={() => setTab('me')} icon={GraduationCap} label="Mi plan" />
-        <TabButton active={tab === 'dashboard'} onClick={() => setTab('dashboard')} icon={BarChart3} label="Cumplimiento institucional" />
+        {mayViewDashboard && (
+          <TabButton active={tab === 'dashboard'} onClick={() => setTab('dashboard')} icon={BarChart3} label="Cumplimiento institucional" />
+        )}
       </div>
 
-      {tab === 'me' ? <MyPlan /> : <DashboardView />}
+      {tab === 'me' || !mayViewDashboard ? <MyPlan /> : <DashboardView />}
     </div>
   )
 }
@@ -125,17 +131,17 @@ function MyPlan() {
 
   return (
     <div>
-      {/* Roles + summary */}
+      {/* Funciones + summary */}
       <div className="grid grid-cols-[2fr_3fr] gap-4 mb-8">
         <div className="bg-paper-elevated border border-ink-200 rounded-md p-5">
           <div className="flex items-center gap-2 mb-3">
             <Award className="h-4 w-4 text-accent-700" />
             <p className="text-xs font-semibold uppercase tracking-wider text-ink-500">
-              Tus roles
+              Tus funciones
             </p>
           </div>
           {myRoles.length === 0 ? (
-            <p className="text-sm text-ink-500 italic">Sin roles asignados.</p>
+            <p className="text-sm text-ink-500 italic">Sin funciones asignadas.</p>
           ) : (
             <ul className="space-y-1.5">
               {myRoles.map((r) => (
@@ -276,7 +282,7 @@ function TrainingCard({
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-500">
             <span>Área: <span className="text-ink-700">{item.area}</span></span>
             <span>
-              Asignado por: <span className="text-ink-700">{item.rolesQueLoAsignaron.join(' · ')}</span>
+              Asignado por función: <span className="text-ink-700">{item.rolesQueLoAsignaron.join(' · ')}</span>
             </span>
             {item.leido && item.visualizadoEn && (
               <span>
@@ -395,7 +401,7 @@ function DashboardView() {
             <tr className="border-b border-ink-100 bg-ink-50">
               <Th>Usuario</Th>
               <Th>Área</Th>
-              <Th>Roles</Th>
+              <Th>Funciones</Th>
               <Th className="w-24 text-right">Asig.</Th>
               <Th className="w-24 text-right">Leídos</Th>
               <Th className="w-36">Cumplimiento</Th>
@@ -412,7 +418,7 @@ function DashboardView() {
                 <td className="px-4 py-3">
                   <div className="flex flex-wrap gap-1">
                     {u.roles.length === 0 ? (
-                      <span className="text-xs text-ink-400 italic">sin rol</span>
+                      <span className="text-xs text-ink-400 italic">sin función</span>
                     ) : (
                       u.roles.map((r) => (
                         <span

@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
   Download,
   Printer,
   Share2,
-  MoreHorizontal,
   FileText,
   Lock,
   Calendar,
@@ -21,15 +20,40 @@ import {
   AlertCircle,
   XCircle,
   Loader2,
+  Upload,
+  Save,
+  Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
+import { Select } from '@/components/ui/Select'
+import { Textarea } from '@/components/ui/Textarea'
+import { FormField } from '@/components/ui/FormField'
 import { StatusPill } from '@/components/ui/StatusPill'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs'
-import { typeLabels } from '@/data/documents'
+import { typeLabels, type DocumentType } from '@/data/documents'
 import { formatDate, formatDateLong, cn } from '@/lib/utils'
-import { getDocument, type DocumentDetail as DocDetail } from '@/api/documents'
-import { listVersions, downloadUrl, type DocumentVersionDto } from '@/api/versions'
-import { listApprovals, type DocumentApprovalDto } from '@/api/approvals'
+import {
+  archiveDocument,
+  getDocument,
+  listRelatedDocuments,
+  updateDocument,
+  type DocumentDetail as DocDetail,
+  type DocumentListItem,
+} from '@/api/documents'
+import { listVersions, downloadUrl, uploadVersion, type DocumentVersionDto } from '@/api/versions'
+import { listApprovals, registerDecision, type ApprovalStatus, type DocumentApprovalDto } from '@/api/approvals'
+import { listAudit, type AuditEvent } from '@/api/audit'
+import {
+  getAreas,
+  getUsers,
+  getMacroprocesos,
+  getProductos,
+  type AreaRef,
+  type UserRef,
+  type MacroprocesoRef,
+  type ProductoRef,
+} from '@/api/meta'
 import {
   getDocumentRoles,
   setDocumentRoles,
@@ -39,35 +63,54 @@ import {
 } from '@/api/admin'
 import { Award, Pencil, X, Check } from 'lucide-react'
 import { FilePreview } from '@/components/viewer/FilePreview'
+import type { CurrentUser } from '@/api/auth'
+import { useAuth } from '@/contexts/AuthContext'
+import {
+  canManageDocuments,
+  canManageHumanCapital,
+  canViewAudit,
+  hasAdminAccess,
+} from '@/lib/access'
 
 export function DocumentDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const { user } = useAuth()
 
   const [doc, setDoc] = useState<DocDetail | null>(null)
   const [versions, setVersions] = useState<DocumentVersionDto[]>([])
   const [approvals, setApprovals] = useState<DocumentApprovalDto[]>([])
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [uploadingVersion, setUploadingVersion] = useState(false)
+  const [decisionApproval, setDecisionApproval] = useState<DocumentApprovalDto | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const loadDocument = useCallback(async () => {
     if (!id) return
     setLoading(true)
     setNotFound(false)
+    setActionError(null)
 
-    Promise.all([
+    const [d, v, a] = await Promise.all([
       getDocument(id).catch(() => null),
       listVersions(id).catch(() => []),
       listApprovals(id).catch(() => []),
     ])
-      .then(([d, v, a]) => {
-        if (!d) setNotFound(true)
-        setDoc(d)
-        setVersions(v)
-        setApprovals(a)
-      })
-      .finally(() => setLoading(false))
+    if (!d) setNotFound(true)
+    setDoc(d)
+    setVersions(v)
+    setApprovals(a)
+    setLoading(false)
   }, [id])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadDocument()
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [loadDocument])
 
   if (loading) {
     return (
@@ -92,6 +135,30 @@ export function DocumentDetail() {
   }
 
   const pendingApprovals = approvals.filter((a) => a.estado === 'pendiente').length
+  const firstPendingApproval = approvals.find((a) => a.estado === 'pendiente') ?? null
+  const mayManageDocuments = canManageDocuments(user)
+  const mayViewAudit = canViewAudit(user)
+  const mayManageAssignments = mayManageDocuments || canManageHumanCapital(user)
+  const mayDecideApproval = Boolean(firstPendingApproval && canDecideApproval(user, firstPendingApproval))
+
+  const archiveCurrentDocument = async () => {
+    if (!window.confirm('Dar de baja este documento y marcarlo como obsoleto?')) return
+    setActionError(null)
+    try {
+      await archiveDocument(doc.id)
+      await loadDocument()
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'No pudimos dar de baja el documento')
+    }
+  }
+
+  const shareCurrentDocument = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href)
+    } catch {
+      window.prompt('Copiá el enlace del documento', window.location.href)
+    }
+  }
 
   return (
     <div className="max-w-[1440px] mx-auto px-8 py-8 animate-fade-in">
@@ -141,10 +208,10 @@ export function DocumentDetail() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <Button variant="ghost" size="md" aria-label="Compartir">
+            <Button variant="ghost" size="md" aria-label="Compartir" onClick={shareCurrentDocument}>
               <Share2 className="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="md" aria-label="Imprimir">
+            <Button variant="ghost" size="md" aria-label="Imprimir" onClick={() => window.print()}>
               <Printer className="h-4 w-4" />
             </Button>
             {versions[0] && (
@@ -158,16 +225,44 @@ export function DocumentDetail() {
                 </Button>
               </a>
             )}
-            <Button leftIcon={<CheckCircle2 className="h-4 w-4" />}>
-              {doc.estado === 'pending' || doc.estado === 'review' || doc.estado === 'draft'
-                ? 'Aprobar'
-                : 'Nueva versión'}
-            </Button>
-            <Button variant="ghost" size="md" aria-label="Más acciones">
-              <MoreHorizontal className="h-4 w-4" />
-            </Button>
+            {mayManageDocuments && (
+              <Button
+                variant="secondary"
+                leftIcon={<Pencil className="h-4 w-4" />}
+                onClick={() => setEditing(true)}
+              >
+                Editar
+              </Button>
+            )}
+            {mayDecideApproval && firstPendingApproval && (
+              <Button
+                leftIcon={<CheckCircle2 className="h-4 w-4" />}
+                onClick={() => setDecisionApproval(firstPendingApproval)}
+              >
+                Aprobar
+              </Button>
+            )}
+            {mayManageDocuments && (
+              <Button
+                leftIcon={<Upload className="h-4 w-4" />}
+                onClick={() => setUploadingVersion(true)}
+              >
+                Nueva versión
+              </Button>
+            )}
+            {mayManageDocuments && doc.estado !== 'obsolete' && (
+              <Button variant="ghost" size="md" aria-label="Dar de baja" onClick={archiveCurrentDocument}>
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
           </div>
         </div>
+        {actionError && (
+          <div className="mt-5 bg-status-pending-soft border border-status-pending/20 rounded-md p-3 flex items-start gap-2">
+            <AlertCircle className="h-4 w-4 text-status-pending shrink-0 mt-0.5" />
+            <p className="text-sm text-red-900">{actionError}</p>
+          </div>
+        )}
       </header>
 
       <Tabs defaultValue="contenido">
@@ -180,7 +275,7 @@ export function DocumentDetail() {
             Versiones
           </TabsTrigger>
           <TabsTrigger value="vinculos">Vínculos</TabsTrigger>
-          <TabsTrigger value="auditoria">Auditoría</TabsTrigger>
+          {mayViewAudit && <TabsTrigger value="auditoria">Auditoría</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="contenido">
@@ -194,21 +289,68 @@ export function DocumentDetail() {
         </TabsContent>
 
         <TabsContent value="aprobaciones">
-          <ApprovalsView approvals={approvals} />
+          <ApprovalsView
+            approvals={approvals}
+            onDecide={setDecisionApproval}
+            canDecide={(approval) => canDecideApproval(user, approval)}
+          />
         </TabsContent>
 
         <TabsContent value="versiones">
-          <VersionsView versions={versions} currentVersion={doc.version} documentId={doc.id} />
+          <VersionsView
+            versions={versions}
+            currentVersion={doc.version}
+            documentId={doc.id}
+            canManage={mayManageDocuments}
+            onNewVersion={() => setUploadingVersion(true)}
+          />
         </TabsContent>
 
         <TabsContent value="vinculos">
-          <LinksView documentId={doc.id} />
+          <LinksView doc={doc} canManageAssignments={mayManageAssignments} />
         </TabsContent>
 
-        <TabsContent value="auditoria">
-          <AuditView doc={doc} approvals={approvals} versions={versions} />
-        </TabsContent>
+        {mayViewAudit && (
+          <TabsContent value="auditoria">
+            <AuditView doc={doc} />
+          </TabsContent>
+        )}
       </Tabs>
+
+      {editing && (
+        <EditDocumentModal
+          doc={doc}
+          onClose={() => setEditing(false)}
+          onSaved={async () => {
+            setEditing(false)
+            await loadDocument()
+          }}
+        />
+      )}
+
+      {uploadingVersion && (
+        <NewVersionModal
+          documentId={doc.id}
+          currentVersion={doc.version}
+          onClose={() => setUploadingVersion(false)}
+          onSaved={async () => {
+            setUploadingVersion(false)
+            await loadDocument()
+          }}
+        />
+      )}
+
+      {decisionApproval && (
+        <DecisionModal
+          documentId={doc.id}
+          approval={decisionApproval}
+          onClose={() => setDecisionApproval(null)}
+          onSaved={async () => {
+            setDecisionApproval(null)
+            await loadDocument()
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -283,8 +425,8 @@ function DocumentViewer({ doc }: { doc: DocDetail }) {
 
         <Section n="2" titulo="Contenido">
           <p className="text-ink-500 italic">
-            La vista previa enriquecida del documento se mostrará acá cuando se integre el viewer
-            PDF/Word. Por ahora, podés descargar la versión vigente con el botón de arriba.
+            La vista formal resume la clasificación, vigencia y alcance del documento. El archivo
+            original se puede inspeccionar desde la vista previa y descargar desde la acción superior.
           </p>
         </Section>
 
@@ -326,7 +468,11 @@ function MetadataPanel({
         <MetaRow label="Macroproceso" value={doc.macroproceso ?? '—'} />
         <MetaRow label="Proceso" value={doc.proceso ?? '—'} />
         <MetaRow label="Subproceso" value={doc.subproceso ?? '—'} />
+        <MetaRow label="Producto" value={doc.producto ?? '—'} />
         <MetaRow label="Área" value={doc.area} />
+        <MetaRow label="Criticidad" value={doc.criticidad ?? '—'} />
+        <MetaRow label="Sistema" value={doc.sistemaAplicacion ?? '—'} />
+        <MetaRow label="Tags" value={doc.tags ?? '—'} />
       </Panel>
 
       <Panel titulo="Control de vigencia">
@@ -343,6 +489,11 @@ function MetadataPanel({
         <MetaRow
           label="Próxima revisión"
           value={doc.proximaRevision ? formatDate(doc.proximaRevision) : '—'}
+          mono
+        />
+        <MetaRow
+          label="Vencimiento"
+          value={doc.fechaVencimiento ? formatDate(doc.fechaVencimiento) : '—'}
           mono
         />
       </Panel>
@@ -433,7 +584,17 @@ function ApprovalRow({ approval }: { approval: DocumentApprovalDto }) {
 
 /* ========== Approvals full view ========== */
 
-function ApprovalsView({ approvals }: { approvals: DocumentApprovalDto[] }) {
+function ApprovalsView({
+  approvals,
+  onDecide,
+  canDecide,
+}: {
+  approvals: DocumentApprovalDto[]
+  onDecide: (approval: DocumentApprovalDto) => void
+  canDecide: (approval: DocumentApprovalDto) => boolean
+}) {
+  const firstPending = approvals.find((a) => a.estado === 'pendiente' && canDecide(a))
+
   if (approvals.length === 0) {
     return (
       <div className="bg-paper-elevated border border-dashed border-ink-200 rounded-md p-10 text-center">
@@ -455,7 +616,11 @@ function ApprovalsView({ approvals }: { approvals: DocumentApprovalDto[] }) {
             Todas las áreas deben aprobar antes de publicar
           </p>
         </div>
-        <Button>Registrar decisión</Button>
+        {firstPending && (
+          <Button onClick={() => onDecide(firstPending)}>
+            Registrar decisión
+          </Button>
+        )}
       </div>
       <div className="divide-y divide-ink-100">
         {approvals.map((a) => (
@@ -479,16 +644,23 @@ function ApprovalsView({ approvals }: { approvals: DocumentApprovalDto[] }) {
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between">
                 <p className="text-sm font-semibold text-ink-950">{a.area}</p>
-                <span
-                  className={cn(
-                    'text-xs font-semibold uppercase tracking-wider',
-                    a.estado === 'aprobado' && 'text-status-approved',
-                    a.estado === 'rechazado' && 'text-status-pending',
-                    a.estado === 'pendiente' && 'text-status-review'
+                <div className="flex items-center gap-3">
+                  <span
+                    className={cn(
+                      'text-xs font-semibold uppercase tracking-wider',
+                      a.estado === 'aprobado' && 'text-status-approved',
+                      a.estado === 'rechazado' && 'text-status-pending',
+                      a.estado === 'pendiente' && 'text-status-review'
+                    )}
+                  >
+                    {a.estado}
+                  </span>
+                  {a.estado === 'pendiente' && canDecide(a) && (
+                    <Button size="sm" variant="secondary" onClick={() => onDecide(a)}>
+                      Registrar
+                    </Button>
                   )}
-                >
-                  {a.estado}
-                </span>
+                </div>
               </div>
               <p className="text-sm text-ink-600 mt-0.5">
                 {a.usuario ?? 'Sin asignar'}
@@ -519,10 +691,14 @@ function VersionsView({
   versions,
   currentVersion,
   documentId,
+  canManage,
+  onNewVersion,
 }: {
   versions: DocumentVersionDto[]
   currentVersion: string
   documentId: string
+  canManage: boolean
+  onNewVersion: () => void
 }) {
   if (versions.length === 0) {
     return (
@@ -532,16 +708,28 @@ function VersionsView({
         <p className="text-sm text-ink-500 mt-1 max-w-sm mx-auto">
           Aún no se subió ningún archivo para este documento.
         </p>
+        {canManage && (
+          <Button className="mt-5" leftIcon={<Upload className="h-4 w-4" />} onClick={onNewVersion}>
+            Subir version
+          </Button>
+        )}
       </div>
     )
   }
   return (
     <div className="bg-paper-elevated border border-ink-200 rounded-md overflow-hidden">
-      <div className="px-6 py-4 border-b border-ink-100">
-        <h3 className="text-h3 font-semibold text-ink-950">Historial de versiones</h3>
-        <p className="text-sm text-ink-500 mt-1">
-          Cada versión está archivada de forma inmutable.
-        </p>
+      <div className="px-6 py-4 border-b border-ink-100 flex items-start justify-between gap-4">
+        <div>
+          <h3 className="text-h3 font-semibold text-ink-950">Historial de versiones</h3>
+          <p className="text-sm text-ink-500 mt-1">
+            Cada versión está archivada de forma inmutable.
+          </p>
+        </div>
+        {canManage && (
+          <Button variant="secondary" leftIcon={<Upload className="h-4 w-4" />} onClick={onNewVersion}>
+            Nueva version
+          </Button>
+        )}
       </div>
       <ol className="relative">
         {versions.map((v, i) => {
@@ -585,6 +773,11 @@ function VersionsView({
                   <p className="text-sm text-ink-700 mb-1">{v.comentario}</p>
                 )}
                 <p className="text-xs text-ink-500">por {v.creadoPor ?? 'sistema'}</p>
+                {v.ocrProcesadoEn && (
+                  <p className="text-xs text-ink-500 mt-1 font-mono tabular-nums">
+                    OCR {v.ocrEngine ?? 'procesado'} · {v.textoExtraidoCaracteres ?? 0} caracteres
+                  </p>
+                )}
               </div>
               {v.urlArchivo && (
                 <a
@@ -607,23 +800,29 @@ function VersionsView({
 
 /* ========== Links ========== */
 
-function LinksView({ documentId }: { documentId: string }) {
+function LinksView({ doc, canManageAssignments }: { doc: DocDetail; canManageAssignments: boolean }) {
   const [assignments, setAssignments] = useState<DocumentRoleAssignment[]>([])
   const [allRoles, setAllRoles] = useState<Role[]>([])
+  const [related, setRelated] = useState<DocumentListItem[]>([])
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState(false)
 
-  const reload = async () => {
+  const reload = useCallback(async () => {
     try {
-      const [a, r] = await Promise.all([getDocumentRoles(documentId), listRoles()])
+      const [a, r, rel] = await Promise.all([
+        getDocumentRoles(doc.id),
+        listRoles(),
+        listRelatedDocuments(doc.id).catch(() => []),
+      ])
       setAssignments(a)
       setAllRoles(r)
+      setRelated(rel)
     } finally {
       setLoading(false)
     }
-  }
+  }, [doc.id])
 
-  useEffect(() => { reload() }, [documentId])
+  useEffect(() => { void reload() }, [reload])
 
   return (
     <div className="grid grid-cols-[2fr_1fr_1fr] gap-4">
@@ -632,16 +831,18 @@ function LinksView({ documentId }: { documentId: string }) {
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-accent-700" />
             <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-500">
-              Roles que deben leer este documento
+              Funciones que deben leer este documento
             </h4>
           </div>
-          <button
-            onClick={() => setEditing(true)}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-accent-700 hover:text-accent-900"
-          >
-            <Pencil className="h-3 w-3" />
-            Editar
-          </button>
+          {canManageAssignments && (
+            <button
+              onClick={() => setEditing(true)}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-accent-700 hover:text-accent-900"
+            >
+              <Pencil className="h-3 w-3" />
+              Editar
+            </button>
+          )}
         </div>
         {loading ? (
           <div className="py-6 text-center">
@@ -649,7 +850,7 @@ function LinksView({ documentId }: { documentId: string }) {
           </div>
         ) : assignments.length === 0 ? (
           <p className="text-xs text-ink-500 italic">
-            Sin roles vinculados. Asigná roles para que este documento aparezca en la
+            Sin funciones vinculadas. Asigná funciones para que este documento aparezca en la
             capacitación obligatoria de sus usuarios.
           </p>
         ) : (
@@ -692,7 +893,18 @@ function LinksView({ documentId }: { documentId: string }) {
           <Network className="h-4 w-4 text-accent-700" />
           <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-500">Procesos</h4>
         </div>
-        <p className="text-xs text-ink-500 italic">Vista navegable en módulo de Procesos (pendiente).</p>
+        <div className="space-y-2 text-xs">
+          <ProcessCrumb label="Macroproceso" value={doc.macroproceso} />
+          <ProcessCrumb label="Proceso" value={doc.proceso} />
+          <ProcessCrumb label="Subproceso" value={doc.subproceso} />
+          <Link
+            to="/procesos"
+            className="inline-flex items-center gap-1.5 text-accent-700 font-semibold hover:text-accent-900 mt-2"
+          >
+            Abrir mapa de procesos
+            <ArrowLeft className="h-3 w-3 rotate-180" />
+          </Link>
+        </div>
       </div>
 
       <div className="bg-paper-elevated border border-ink-200 rounded-md p-5">
@@ -700,12 +912,25 @@ function LinksView({ documentId }: { documentId: string }) {
           <LinkIcon className="h-4 w-4 text-accent-700" />
           <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-500">Documentos relacionados</h4>
         </div>
-        <p className="text-xs text-ink-500 italic">Se generarán por coincidencias de proceso y tags.</p>
+        {related.length === 0 ? (
+          <p className="text-xs text-ink-500 italic">Sin coincidencias por proceso, producto o tags.</p>
+        ) : (
+          <ul className="space-y-2">
+            {related.map((item) => (
+              <li key={item.id}>
+                <Link to={`/documentos/${item.id}`} className="block rounded bg-ink-50 px-3 py-2 hover:bg-ink-100 transition-colors">
+                  <p className="font-mono text-[11px] text-ink-500 tabular-nums">{item.codigo}</p>
+                  <p className="text-xs font-medium text-ink-950 line-clamp-2 mt-0.5">{item.titulo}</p>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
-      {editing && (
+      {editing && canManageAssignments && (
         <EditRolesModal
-          documentId={documentId}
+          documentId={doc.id}
           allRoles={allRoles}
           currentAssignments={assignments}
           onClose={() => setEditing(false)}
@@ -715,6 +940,15 @@ function LinksView({ documentId }: { documentId: string }) {
           }}
         />
       )}
+    </div>
+  )
+}
+
+function ProcessCrumb({ label, value }: { label: string; value: string | null }) {
+  return (
+    <div>
+      <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">{label}</p>
+      <p className="text-sm text-ink-900 mt-0.5">{value ?? '—'}</p>
     </div>
   )
 }
@@ -767,9 +1001,9 @@ function EditRolesModal({
       <div className="bg-paper-elevated rounded-md shadow-lg w-full max-w-lg animate-slide-up max-h-[90vh] flex flex-col">
         <header className="flex items-center justify-between px-6 py-4 border-b border-ink-100">
           <div>
-            <h2 className="text-h3 font-semibold text-ink-950">Vincular roles</h2>
+            <h2 className="text-h3 font-semibold text-ink-950">Vincular funciones</h2>
             <p className="text-xs text-ink-500 mt-0.5">
-              Los usuarios de los roles seleccionados verán este documento en su plan de
+              Los usuarios de las funciones seleccionadas verán este documento en su plan de
               capacitación.
             </p>
           </div>
@@ -844,7 +1078,7 @@ function EditRolesModal({
               <span className="font-mono tabular-nums text-ink-950 font-semibold">
                 {selected.size}
               </span>{' '}
-              {selected.size === 1 ? 'rol seleccionado' : 'roles seleccionados'}
+              {selected.size === 1 ? 'función seleccionada' : 'funciones seleccionadas'}
             </p>
           )}
           <div className="flex items-center gap-2">
@@ -861,45 +1095,403 @@ function EditRolesModal({
   )
 }
 
-/* ========== Audit ========== */
+/* ========== Document actions ========== */
 
-function AuditView({
+function NewVersionModal({
+  documentId,
+  currentVersion,
+  onClose,
+  onSaved,
+}: {
+  documentId: string
+  currentVersion: string
+  onClose: () => void
+  onSaved: () => void | Promise<void>
+}) {
+  const [file, setFile] = useState<File | null>(null)
+  const [version, setVersion] = useState(nextVersion(currentVersion))
+  const [comentario, setComentario] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const save = async () => {
+    if (!file || !version.trim()) return
+    setSaving(true)
+    setError(null)
+    try {
+      await uploadVersion(documentId, file, version.trim(), comentario.trim() || undefined)
+      await onSaved()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No pudimos subir la version')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink-950/50 animate-fade-in">
+      <div className="bg-paper-elevated rounded-md shadow-lg w-full max-w-lg animate-slide-up">
+        <header className="flex items-center justify-between px-6 py-4 border-b border-ink-100">
+          <div>
+            <h2 className="text-h3 font-semibold text-ink-950">Nueva version</h2>
+            <p className="text-xs text-ink-500 mt-0.5">Subi un archivo para el historial documental.</p>
+          </div>
+          <button onClick={onClose} className="h-8 w-8 flex items-center justify-center rounded text-ink-500 hover:bg-ink-100" aria-label="Cerrar">
+            <X className="h-4 w-4" />
+          </button>
+        </header>
+        <div className="p-6 space-y-4">
+          <FormField label="Archivo" required>
+            <Input
+              type="file"
+              accept=".doc,.docx,.pdf,.ppt,.pptx,.vsdx,.png,.jpg,.jpeg,.txt"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+          </FormField>
+          <FormField label="Version" required htmlFor="version">
+            <Input id="version" value={version} onChange={(e) => setVersion(e.target.value)} className="font-mono" />
+          </FormField>
+          <FormField label="Comentario">
+            <Textarea value={comentario} onChange={(e) => setComentario(e.target.value)} rows={3} />
+          </FormField>
+          {error && <p className="text-sm text-status-pending">{error}</p>}
+        </div>
+        <footer className="px-6 py-4 border-t border-ink-100 flex items-center justify-end gap-2">
+          <Button variant="ghost" onClick={onClose} disabled={saving}>Cancelar</Button>
+          <Button onClick={save} loading={saving} disabled={!file || !version.trim()} leftIcon={<Upload className="h-4 w-4" />}>
+            Subir
+          </Button>
+        </footer>
+      </div>
+    </div>
+  )
+}
+
+function DecisionModal({
+  documentId,
+  approval,
+  onClose,
+  onSaved,
+}: {
+  documentId: string
+  approval: DocumentApprovalDto
+  onClose: () => void
+  onSaved: () => void | Promise<void>
+}) {
+  const [decision, setDecision] = useState<Exclude<ApprovalStatus, 'pendiente'>>('aprobado')
+  const [comentario, setComentario] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const save = async () => {
+    if (decision === 'rechazado' && !comentario.trim()) return
+    setSaving(true)
+    setError(null)
+    try {
+      await registerDecision(documentId, approval.id, decision, comentario.trim() || undefined)
+      await onSaved()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No pudimos registrar la decision')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink-950/50 animate-fade-in">
+      <div className="bg-paper-elevated rounded-md shadow-lg w-full max-w-md animate-slide-up">
+        <header className="flex items-center justify-between px-6 py-4 border-b border-ink-100">
+          <div>
+            <h2 className="text-h3 font-semibold text-ink-950">Registrar decision</h2>
+            <p className="text-xs text-ink-500 mt-0.5">{approval.area}</p>
+          </div>
+          <button onClick={onClose} className="h-8 w-8 flex items-center justify-center rounded text-ink-500 hover:bg-ink-100" aria-label="Cerrar">
+            <X className="h-4 w-4" />
+          </button>
+        </header>
+        <div className="p-6 space-y-4">
+          <FormField label="Decision">
+            <Select value={decision} onChange={(e) => setDecision(e.target.value as Exclude<ApprovalStatus, 'pendiente'>)}>
+              <option value="aprobado">Aprobar</option>
+              <option value="rechazado">Rechazar</option>
+            </Select>
+          </FormField>
+          <FormField label="Comentario" required={decision === 'rechazado'}>
+            <Textarea value={comentario} onChange={(e) => setComentario(e.target.value)} rows={4} />
+          </FormField>
+          {error && <p className="text-sm text-status-pending">{error}</p>}
+        </div>
+        <footer className="px-6 py-4 border-t border-ink-100 flex items-center justify-end gap-2">
+          <Button variant="ghost" onClick={onClose} disabled={saving}>Cancelar</Button>
+          <Button
+            onClick={save}
+            loading={saving}
+            disabled={decision === 'rechazado' && !comentario.trim()}
+            leftIcon={<CheckCircle2 className="h-4 w-4" />}
+          >
+            Guardar
+          </Button>
+        </footer>
+      </div>
+    </div>
+  )
+}
+
+interface EditDocumentForm {
+  codigo: string
+  titulo: string
+  tipo: DocumentType
+  areaId: string
+  ownerId: string
+  macroprocesoId: string
+  procesoId: string
+  subprocesoId: string
+  productoId: string
+  criticidad: string
+  tags: string
+  urlFuente: string
+  sistemaAplicacion: string
+  confidencial: boolean
+  fechaVigencia: string
+  proximaRevision: string
+  fechaVencimiento: string
+  observaciones: string
+}
+
+function EditDocumentModal({
   doc,
-  approvals,
-  versions,
+  onClose,
+  onSaved,
 }: {
   doc: DocDetail
-  approvals: DocumentApprovalDto[]
-  versions: DocumentVersionDto[]
+  onClose: () => void
+  onSaved: () => void | Promise<void>
 }) {
-  interface Event {
-    date: string
-    user: string
-    action: string
-    target: string
+  const [areas, setAreas] = useState<AreaRef[]>([])
+  const [users, setUsers] = useState<UserRef[]>([])
+  const [macros, setMacros] = useState<MacroprocesoRef[]>([])
+  const [productos, setProductos] = useState<ProductoRef[]>([])
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [form, setForm] = useState<EditDocumentForm>({
+    codigo: doc.codigo,
+    titulo: doc.titulo,
+    tipo: doc.tipo,
+    areaId: doc.areaId,
+    ownerId: doc.ownerId,
+    macroprocesoId: doc.macroprocesoId ?? '',
+    procesoId: doc.procesoId ?? '',
+    subprocesoId: doc.subprocesoId ?? '',
+    productoId: doc.productoId ?? '',
+    criticidad: doc.criticidad ?? '',
+    tags: doc.tags ?? '',
+    urlFuente: doc.urlFuente ?? '',
+    sistemaAplicacion: doc.sistemaAplicacion ?? '',
+    confidencial: doc.confidencial,
+    fechaVigencia: toDateInput(doc.fechaVigencia),
+    proximaRevision: toDateInput(doc.proximaRevision),
+    fechaVencimiento: toDateInput(doc.fechaVencimiento),
+    observaciones: doc.observaciones ?? '',
+  })
+
+  useEffect(() => {
+    Promise.all([getAreas(), getUsers(), getMacroprocesos(), getProductos()])
+      .then(([a, u, m, p]) => {
+        setAreas(a)
+        setUsers(u)
+        setMacros(m)
+        setProductos(p)
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : 'No pudimos cargar datos maestros'))
+  }, [])
+
+  const update = <K extends keyof EditDocumentForm>(key: K, value: EditDocumentForm[K]) =>
+    setForm((prev) => ({ ...prev, [key]: value }))
+
+  const selectedMacro = macros.find((m) => m.id === form.macroprocesoId)
+  const selectedProceso = selectedMacro?.procesos.find((p) => p.id === form.procesoId)
+
+  const save = async () => {
+    setSaving(true)
+    setError(null)
+    try {
+      await updateDocument(doc.id, {
+        codigo: form.codigo,
+        titulo: form.titulo,
+        tipo: form.tipo,
+        areaId: form.areaId,
+        ownerId: form.ownerId,
+        macroprocesoId: form.macroprocesoId || null,
+        procesoId: form.procesoId || null,
+        subprocesoId: form.subprocesoId || null,
+        productoId: form.productoId || null,
+        confidencial: form.confidencial,
+        criticidad: form.criticidad || null,
+        tags: form.tags || null,
+        urlFuente: form.urlFuente || null,
+        sistemaAplicacion: form.sistemaAplicacion || null,
+        fechaVigencia: form.fechaVigencia || null,
+        proximaRevision: form.proximaRevision || null,
+        fechaVencimiento: form.fechaVencimiento || null,
+        observaciones: form.observaciones || null,
+      })
+      await onSaved()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No pudimos guardar los cambios')
+    } finally {
+      setSaving(false)
+    }
   }
-  const events: Event[] = [
-    {
-      date: doc.fechaCreacion,
-      user: doc.owner,
-      action: 'Creó documento',
-      target: doc.codigo,
-    },
-    ...versions.map((v) => ({
-      date: v.fechaCreacion,
-      user: v.creadoPor ?? 'sistema',
-      action: 'Cargó versión',
-      target: `v${v.version}`,
-    })),
-    ...approvals
-      .filter((a) => a.fecha)
-      .map((a) => ({
-        date: a.fecha!,
-        user: a.usuario ?? 'sistema',
-        action: a.estado === 'aprobado' ? 'Aprobó documento' : a.estado === 'rechazado' ? 'Rechazó documento' : 'Acción',
-        target: a.area,
-      })),
-  ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink-950/50 animate-fade-in">
+      <div className="bg-paper-elevated rounded-md shadow-lg w-full max-w-3xl animate-slide-up max-h-[90vh] flex flex-col">
+        <header className="flex items-center justify-between px-6 py-4 border-b border-ink-100">
+          <div>
+            <h2 className="text-h3 font-semibold text-ink-950">Editar metadata</h2>
+            <p className="text-xs text-ink-500 mt-0.5">{doc.codigo}</p>
+          </div>
+          <button onClick={onClose} className="h-8 w-8 flex items-center justify-center rounded text-ink-500 hover:bg-ink-100 shrink-0" aria-label="Cerrar">
+            <X className="h-4 w-4" />
+          </button>
+        </header>
+        <div className="p-6 overflow-y-auto grid grid-cols-2 gap-x-5 gap-y-4">
+          <FormField label="Codigo" required htmlFor="edit-codigo">
+            <Input id="edit-codigo" value={form.codigo} onChange={(e) => update('codigo', e.target.value.toUpperCase())} className="font-mono" />
+          </FormField>
+          <FormField label="Tipo" required htmlFor="edit-tipo">
+            <Select id="edit-tipo" value={form.tipo} onChange={(e) => update('tipo', e.target.value as DocumentType)}>
+              {(Object.keys(typeLabels) as DocumentType[]).map((t) => <option key={t} value={t}>{typeLabels[t]}</option>)}
+            </Select>
+          </FormField>
+          <FormField label="Titulo" required className="col-span-2" htmlFor="edit-titulo">
+            <Input id="edit-titulo" value={form.titulo} onChange={(e) => update('titulo', e.target.value)} />
+          </FormField>
+          <FormField label="Area" required htmlFor="edit-area">
+            <Select id="edit-area" value={form.areaId} onChange={(e) => update('areaId', e.target.value)}>
+              {areas.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+            </Select>
+          </FormField>
+          <FormField label="Owner" required htmlFor="edit-owner">
+            <Select id="edit-owner" value={form.ownerId} onChange={(e) => update('ownerId', e.target.value)}>
+              {users.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
+            </Select>
+          </FormField>
+          <FormField label="Macroproceso" htmlFor="edit-macro">
+            <Select
+              id="edit-macro"
+              value={form.macroprocesoId}
+              onChange={(e) => {
+                update('macroprocesoId', e.target.value)
+                update('procesoId', '')
+                update('subprocesoId', '')
+              }}
+            >
+              <option value="">-</option>
+              {macros.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+            </Select>
+          </FormField>
+          <FormField label="Proceso" htmlFor="edit-proceso">
+            <Select id="edit-proceso" value={form.procesoId} disabled={!selectedMacro} onChange={(e) => update('procesoId', e.target.value)}>
+              <option value="">-</option>
+              {selectedMacro?.procesos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+            </Select>
+          </FormField>
+          <FormField label="Subproceso" htmlFor="edit-sub">
+            <Select id="edit-sub" value={form.subprocesoId} disabled={!selectedProceso} onChange={(e) => update('subprocesoId', e.target.value)}>
+              <option value="">-</option>
+              {selectedProceso?.subprocesos.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+            </Select>
+          </FormField>
+          <FormField label="Producto / servicio" htmlFor="edit-producto">
+            <Select id="edit-producto" value={form.productoId} onChange={(e) => update('productoId', e.target.value)}>
+              <option value="">-</option>
+              {productos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+            </Select>
+          </FormField>
+          <FormField label="Criticidad" htmlFor="edit-criticidad">
+            <Select id="edit-criticidad" value={form.criticidad} onChange={(e) => update('criticidad', e.target.value)}>
+              <option value="">-</option>
+              <option value="alta">Alta</option>
+              <option value="media">Media</option>
+              <option value="baja">Baja</option>
+            </Select>
+          </FormField>
+          <FormField label="Sistema / aplicacion" htmlFor="edit-sistema">
+            <Input id="edit-sistema" value={form.sistemaAplicacion} onChange={(e) => update('sistemaAplicacion', e.target.value)} />
+          </FormField>
+          <FormField label="URL fuente" htmlFor="edit-url">
+            <Input id="edit-url" value={form.urlFuente} onChange={(e) => update('urlFuente', e.target.value)} />
+          </FormField>
+          <FormField label="Vigencia" htmlFor="edit-vigencia">
+            <Input id="edit-vigencia" type="date" value={form.fechaVigencia} onChange={(e) => update('fechaVigencia', e.target.value)} />
+          </FormField>
+          <FormField label="Proxima revision" htmlFor="edit-revision">
+            <Input id="edit-revision" type="date" value={form.proximaRevision} onChange={(e) => update('proximaRevision', e.target.value)} />
+          </FormField>
+          <FormField label="Vencimiento" htmlFor="edit-vencimiento">
+            <Input id="edit-vencimiento" type="date" value={form.fechaVencimiento} onChange={(e) => update('fechaVencimiento', e.target.value)} />
+          </FormField>
+          <FormField label="Tags" className="col-span-2" htmlFor="edit-tags">
+            <Input id="edit-tags" value={form.tags} onChange={(e) => update('tags', e.target.value)} />
+          </FormField>
+          <FormField label="Observaciones" className="col-span-2">
+            <Textarea value={form.observaciones} onChange={(e) => update('observaciones', e.target.value)} rows={3} />
+          </FormField>
+          <label className="col-span-2 flex items-center gap-2 text-sm text-ink-800">
+            <input type="checkbox" checked={form.confidencial} onChange={(e) => update('confidencial', e.target.checked)} />
+            Confidencial
+          </label>
+        </div>
+        <footer className="px-6 py-4 border-t border-ink-100 flex items-center justify-between">
+          {error ? <p className="text-sm text-status-pending">{error}</p> : <span />}
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" onClick={onClose} disabled={saving}>Cancelar</Button>
+            <Button onClick={save} loading={saving} leftIcon={<Save className="h-4 w-4" />}>Guardar</Button>
+          </div>
+        </footer>
+      </div>
+    </div>
+  )
+}
+
+function toDateInput(value: string | null | undefined) {
+  return value ? value.slice(0, 10) : ''
+}
+
+function nextVersion(version: string) {
+  const [major, minor] = version.split('.').map((part) => Number.parseInt(part, 10))
+  if (Number.isFinite(major) && Number.isFinite(minor)) return `${major}.${minor + 1}`
+  if (Number.isFinite(major)) return `${major}.1`
+  return '1.0'
+}
+
+function canDecideApproval(user: CurrentUser | null, approval: DocumentApprovalDto) {
+  if (!user) return false
+  if (hasAdminAccess(user)) return true
+  return Boolean(user.area && normalizeAccessText(user.area) === normalizeAccessText(approval.area))
+}
+
+function normalizeAccessText(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+}
+
+/* ========== Audit ========== */
+
+function AuditView({ doc }: { doc: DocDetail }) {
+  const [events, setEvents] = useState<AuditEvent[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    listAudit({ documentId: doc.id, limit: 100 })
+      .then(setEvents)
+      .catch(() => setEvents([]))
+      .finally(() => setLoading(false))
+  }, [doc.id])
 
   return (
     <div className="bg-paper-elevated border border-ink-200 rounded-md overflow-hidden">
@@ -909,7 +1501,11 @@ function AuditView({
           Registro append-only. Exportable para auditorías BCRA.
         </p>
       </div>
-      {events.length === 0 ? (
+      {loading ? (
+        <div className="px-6 py-8 text-center">
+          <Loader2 className="h-5 w-5 text-ink-400 mx-auto animate-spin" />
+        </div>
+      ) : events.length === 0 ? (
         <p className="px-6 py-8 text-center text-sm text-ink-500">Sin eventos registrados.</p>
       ) : (
         <table className="w-full text-sm">
@@ -917,21 +1513,27 @@ function AuditView({
             <tr className="border-b border-ink-100 bg-ink-50">
               <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-ink-500 w-40">Fecha</th>
               <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-ink-500 w-40">Usuario</th>
+              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-ink-500 w-32">Tipo</th>
               <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-ink-500">Acción</th>
               <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-ink-500">Detalle</th>
             </tr>
           </thead>
           <tbody>
-            {events.map((e, i) => (
-              <tr key={i} className="border-b border-ink-100 last:border-0">
+            {events.map((e) => (
+              <tr key={e.id} className="border-b border-ink-100 last:border-0">
                 <td className="px-6 py-3">
                   <time className="font-mono text-xs text-ink-700 tabular-nums">
-                    {formatDate(e.date)}
+                    {formatDate(e.fecha)}
                   </time>
                 </td>
-                <td className="px-4 py-3 text-ink-800">{e.user}</td>
+                <td className="px-4 py-3 text-ink-800">{e.actor}</td>
+                <td className="px-4 py-3">
+                  <span className="inline-flex px-2 py-0.5 rounded bg-ink-100 text-[10px] font-semibold uppercase tracking-wider text-ink-600">
+                    {e.category}
+                  </span>
+                </td>
                 <td className="px-4 py-3 text-ink-950">{e.action}</td>
-                <td className="px-6 py-3 text-ink-600">{e.target}</td>
+                <td className="px-6 py-3 text-ink-600">{e.detail ?? doc.codigo}</td>
               </tr>
             ))}
           </tbody>

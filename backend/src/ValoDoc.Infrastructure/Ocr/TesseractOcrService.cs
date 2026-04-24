@@ -115,7 +115,7 @@ public class TesseractOcrService : IOcrService, IDisposable
                 $"[PDF ESCANEADO — {pages} página(s)]\n" +
                 "Este PDF no tiene capa de texto. La rasterización + Tesseract sobre cada " +
                 "página está pendiente de integración (requiere PDF-to-image, ej: PDFtoImage " +
-                "o poppler). En prod se suele usar Azure Document Intelligence directamente.",
+                "o poppler). Para el camino open-source se recomienda OCRmyPDF o Poppler + Tesseract.",
                 "pdfpig+tesseract",
                 0.0, 0, sw.Elapsed);
         }

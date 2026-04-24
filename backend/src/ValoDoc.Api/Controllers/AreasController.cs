@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ValoDoc.Api.Contracts;
+using ValoDoc.Api.Services;
 using ValoDoc.Domain.Entities;
 using ValoDoc.Infrastructure.Data;
 
@@ -11,7 +12,12 @@ namespace ValoDoc.Api.Controllers;
 public class AreasController : ControllerBase
 {
     private readonly ValoDocDbContext _db;
-    public AreasController(ValoDocDbContext db) => _db = db;
+    private readonly AppAccessService _access;
+    public AreasController(ValoDocDbContext db, AppAccessService access)
+    {
+        _db = db;
+        _access = access;
+    }
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<AreaDetailDto>>> List(CancellationToken ct)
@@ -32,6 +38,9 @@ public class AreasController : ControllerBase
     [HttpPost]
     public async Task<ActionResult<AreaDetailDto>> Create([FromBody] CreateAreaRequest request, CancellationToken ct)
     {
+        if (!await _access.CanManageHumanCapitalAsync(ct))
+            return _access.Forbidden("Solo Capital Humano o Admin sistema pueden administrar la estructura organizacional.");
+
         if (string.IsNullOrWhiteSpace(request.Nombre))
             return BadRequest(new { error = "Nombre requerido" });
         var nombre = request.Nombre.Trim();
@@ -48,6 +57,9 @@ public class AreasController : ControllerBase
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] CreateAreaRequest request, CancellationToken ct)
     {
+        if (!await _access.CanManageHumanCapitalAsync(ct))
+            return _access.Forbidden("Solo Capital Humano o Admin sistema pueden administrar la estructura organizacional.");
+
         var area = await _db.Areas.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (area is null) return NotFound();
         if (string.IsNullOrWhiteSpace(request.Nombre))
@@ -65,6 +77,9 @@ public class AreasController : ControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
+        if (!await _access.CanManageHumanCapitalAsync(ct))
+            return _access.Forbidden("Solo Capital Humano o Admin sistema pueden administrar la estructura organizacional.");
+
         var area = await _db.Areas.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (area is null) return NotFound();
 

@@ -7,6 +7,6 @@ public record CurrentUserDto(
     string? Area,
     IReadOnlyList<string> Roles);
 
-public record MockLoginRequest(string Email);
+public record MockLoginRequest(string? Email);
 
 public record MockLoginResponse(string Token, CurrentUserDto User);

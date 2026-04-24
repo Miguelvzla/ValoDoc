@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ValoDoc.Api.Contracts;
+using ValoDoc.Api.Services;
 using ValoDoc.Domain.Entities;
 using ValoDoc.Infrastructure.Data;
 
@@ -11,11 +12,19 @@ namespace ValoDoc.Api.Controllers;
 public class MacroprocesosController : ControllerBase
 {
     private readonly ValoDocDbContext _db;
-    public MacroprocesosController(ValoDocDbContext db) => _db = db;
+    private readonly AppAccessService _access;
+    public MacroprocesosController(ValoDocDbContext db, AppAccessService access)
+    {
+        _db = db;
+        _access = access;
+    }
 
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] ProcessNameRequest request, CancellationToken ct)
     {
+        if (!await _access.CanManageProcessesAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden administrar macroprocesos.");
+
         if (string.IsNullOrWhiteSpace(request.Nombre))
             return BadRequest(new { error = "Nombre requerido" });
         var nombre = request.Nombre.Trim();
@@ -31,6 +40,9 @@ public class MacroprocesosController : ControllerBase
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] ProcessNameRequest request, CancellationToken ct)
     {
+        if (!await _access.CanManageProcessesAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden administrar macroprocesos.");
+
         var m = await _db.Macroprocesos.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (m is null) return NotFound();
         if (string.IsNullOrWhiteSpace(request.Nombre))
@@ -46,6 +58,9 @@ public class MacroprocesosController : ControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
+        if (!await _access.CanManageProcessesAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden administrar macroprocesos.");
+
         var m = await _db.Macroprocesos.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (m is null) return NotFound();
 
@@ -64,6 +79,9 @@ public class MacroprocesosController : ControllerBase
     [HttpPost("{macroId:guid}/procesos")]
     public async Task<IActionResult> CreateProceso(Guid macroId, [FromBody] ProcessNameRequest request, CancellationToken ct)
     {
+        if (!await _access.CanManageProcessesAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden administrar procesos.");
+
         if (!await _db.Macroprocesos.AnyAsync(m => m.Id == macroId, ct)) return NotFound();
         if (string.IsNullOrWhiteSpace(request.Nombre))
             return BadRequest(new { error = "Nombre requerido" });
@@ -79,11 +97,19 @@ public class MacroprocesosController : ControllerBase
 public class ProcesosController : ControllerBase
 {
     private readonly ValoDocDbContext _db;
-    public ProcesosController(ValoDocDbContext db) => _db = db;
+    private readonly AppAccessService _access;
+    public ProcesosController(ValoDocDbContext db, AppAccessService access)
+    {
+        _db = db;
+        _access = access;
+    }
 
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] ProcessNameRequest request, CancellationToken ct)
     {
+        if (!await _access.CanManageProcessesAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden administrar procesos.");
+
         var p = await _db.Procesos.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return NotFound();
         if (string.IsNullOrWhiteSpace(request.Nombre))
@@ -96,6 +122,9 @@ public class ProcesosController : ControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
+        if (!await _access.CanManageProcessesAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden administrar procesos.");
+
         var p = await _db.Procesos.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return NotFound();
 
@@ -114,6 +143,9 @@ public class ProcesosController : ControllerBase
     [HttpPost("{procesoId:guid}/subprocesos")]
     public async Task<IActionResult> CreateSubproceso(Guid procesoId, [FromBody] ProcessNameRequest request, CancellationToken ct)
     {
+        if (!await _access.CanManageProcessesAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden administrar subprocesos.");
+
         if (!await _db.Procesos.AnyAsync(p => p.Id == procesoId, ct)) return NotFound();
         if (string.IsNullOrWhiteSpace(request.Nombre))
             return BadRequest(new { error = "Nombre requerido" });
@@ -129,11 +161,19 @@ public class ProcesosController : ControllerBase
 public class SubprocesosController : ControllerBase
 {
     private readonly ValoDocDbContext _db;
-    public SubprocesosController(ValoDocDbContext db) => _db = db;
+    private readonly AppAccessService _access;
+    public SubprocesosController(ValoDocDbContext db, AppAccessService access)
+    {
+        _db = db;
+        _access = access;
+    }
 
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] ProcessNameRequest request, CancellationToken ct)
     {
+        if (!await _access.CanManageProcessesAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden administrar subprocesos.");
+
         var s = await _db.Subprocesos.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (s is null) return NotFound();
         if (string.IsNullOrWhiteSpace(request.Nombre))
@@ -146,6 +186,9 @@ public class SubprocesosController : ControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
+        if (!await _access.CanManageProcessesAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden administrar subprocesos.");
+
         var s = await _db.Subprocesos.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (s is null) return NotFound();
 

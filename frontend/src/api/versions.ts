@@ -10,6 +10,10 @@ export interface DocumentVersionDto {
   urlArchivo: string | null
   creadoPor: string | null
   fechaCreacion: string
+  ocrEngine: string | null
+  ocrConfidence: number | null
+  textoExtraidoCaracteres: number | null
+  ocrProcesadoEn: string | null
 }
 
 export async function listVersions(documentId: string) {

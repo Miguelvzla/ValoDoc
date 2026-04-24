@@ -14,7 +14,10 @@ export const userManager: UserManager | null = isOidcEnabled
       post_logout_redirect_uri: `${window.location.origin}/login`,
       response_type: 'code',
       scope: 'openid profile email',
-      loadUserInfo: true,
+      // ID token ya trae email/name/preferred_username; evitamos la call
+      // a /userinfo porque Keycloak 25 devuelve JWT firmado en vez de JSON
+      // y oidc-client-ts rechaza el content-type.
+      loadUserInfo: false,
       automaticSilentRenew: true,
       userStore: new WebStorageStateStore({ store: window.localStorage }),
     })

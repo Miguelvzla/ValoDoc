@@ -13,11 +13,15 @@ public class TrainingController : ControllerBase
 {
     private readonly ValoDocDbContext _db;
     private readonly CurrentUserResolver _currentUser;
+    private readonly AuditWriter _audit;
+    private readonly AppAccessService _access;
 
-    public TrainingController(ValoDocDbContext db, CurrentUserResolver currentUser)
+    public TrainingController(ValoDocDbContext db, CurrentUserResolver currentUser, AuditWriter audit, AppAccessService access)
     {
         _db = db;
         _currentUser = currentUser;
+        _audit = audit;
+        _access = access;
     }
 
     [HttpGet("me")]
@@ -119,6 +123,14 @@ public class TrainingController : ControllerBase
             existing.VisualizadoEn = DateTimeOffset.UtcNow;
         }
 
+        await _audit.AddAsync(
+            "capacitacion",
+            "Lectura obligatoria confirmada",
+            documentId,
+            $"v{doc.VersionActual}",
+            "TrainingProgress",
+            documentId.ToString(),
+            ct);
         await _db.SaveChangesAsync(ct);
         return NoContent();
     }
@@ -126,6 +138,9 @@ public class TrainingController : ControllerBase
     [HttpGet("dashboard")]
     public async Task<ActionResult<TrainingDashboardDto>> Dashboard(CancellationToken ct)
     {
+        if (!await _access.CanViewTrainingDashboardAsync(ct))
+            return _access.Forbidden("Solo Capital Humano, Auditoría o Admin sistema pueden ver el tablero global de capacitación.");
+
         var users = await _db.Users
             .AsNoTracking()
             .Include(u => u.Area)

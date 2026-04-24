@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, ShieldCheck, Lock, KeyRound, AlertCircle } from 'lucide-react'
+import { ArrowRight, ShieldCheck, Lock, KeyRound, AlertCircle, Users } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { formatDateLong } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
 
 export function Login() {
   const navigate = useNavigate()
-  const { login } = useAuth()
+  const { login, switchMockUser, mode } = useAuth()
   const [loading, setLoading] = useState(false)
+  const [profileLoading, setProfileLoading] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const handleLogin = async () => {
@@ -21,6 +22,19 @@ export function Login() {
       setError(e instanceof Error ? e.message : 'No pudimos iniciar sesión.')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleProfileLogin = async (email: string, target = '/backlog') => {
+    setProfileLoading(email)
+    setError(null)
+    try {
+      await switchMockUser(email)
+      navigate(target)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No pudimos cambiar el perfil.')
+    } finally {
+      setProfileLoading(null)
     }
   }
 
@@ -117,6 +131,33 @@ export function Login() {
             )}
           </div>
 
+          {mode === 'mock' && (
+            <div className="mt-8 rounded-md border border-ink-200 bg-paper-elevated p-4">
+              <div className="mb-3 flex items-center gap-2">
+                <Users className="h-4 w-4 text-accent-700" />
+                <p className="text-xs font-semibold uppercase tracking-wider text-ink-500">
+                  Probar como
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {demoProfiles.map((profile) => (
+                  <button
+                    key={profile.email}
+                    type="button"
+                    onClick={() => handleProfileLogin(profile.email, profile.to)}
+                    disabled={profileLoading !== null}
+                    className="min-h-14 rounded border border-ink-200 bg-white px-3 py-2 text-left hover:border-accent-500 hover:bg-accent-50/40 disabled:opacity-60 transition-colors"
+                  >
+                    <span className="block text-sm font-semibold text-ink-950">{profile.label}</span>
+                    <span className="mt-0.5 block truncate font-mono text-[11px] text-ink-400">
+                      {profile.email}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="mt-12 pt-8 border-t border-ink-200 grid grid-cols-2 gap-4 text-xs text-ink-500">
             <div className="flex items-start gap-2">
               <ShieldCheck className="h-4 w-4 text-ink-400 shrink-0 mt-0.5" />
@@ -136,3 +177,12 @@ export function Login() {
     </div>
   )
 }
+
+const demoProfiles = [
+  { label: 'Usuario banco', email: 'c.romero@valo.bank', to: '/documentos' },
+  { label: 'Procesos', email: 'p.benitez@valo.bank', to: '/documentos' },
+  { label: 'Capital Humano', email: 's.martinez@valo.bank', to: '/admin' },
+  { label: 'Auditoría', email: 'a.torres@valo.bank', to: '/auditoria' },
+  { label: 'Aprobador', email: 'j.alvarez@valo.bank', to: '/bandeja' },
+  { label: 'Admin sistema', email: 'miguel.ruggeri@valo.bank', to: '/admin' },
+]

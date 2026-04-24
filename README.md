@@ -8,9 +8,11 @@ Plataforma integral de gestión documental, procesos y conocimiento organizacion
 - **Base de datos:** SQL Server (Express en dev)
 - **Frontend:** React 19 + Vite + TypeScript + Tailwind v3
 - **Auth:** Keycloak (OIDC) — con fallback mock para demos
-- **Storage:** MinIO local (S3-compatible) — compatible con Azure Blob / AWS S3 cambiando config
-- **IA:** Claude API (Anthropic) — con fallback mock
-- **OCR:** Stub funcional — reemplazable por Azure Document Intelligence
+- **Storage:** MinIO local (S3-compatible) con versionado; Azure Blob / AWS S3 quedan como conectores opcionales
+- **IA:** Ollama local, Anthropic opcional y fallback mock
+- **OCR:** Tesseract + PdfPig funcional; OCRmyPDF / Apache Tika como extensiones open source
+- **RAG:** Qdrant + embeddings locales con Ollama
+- **Observabilidad:** `/metrics` para Prometheus + Grafana en Docker
 
 ## Estructura
 
@@ -26,7 +28,7 @@ ValoDocs/
 ├── frontend/                        Vite + React + TS
 ├── design-system/                   MASTER.md + page overrides
 ├── infra/
-│   ├── docker-compose.yml           Keycloak + MinIO
+│   ├── docker-compose.yml           Keycloak + MinIO + Qdrant + Ollama + observabilidad
 │   └── keycloak/valo-realm.json     Realm + usuarios de prueba
 ├── docs/
 │   ├── SETUP.md                     Guía de setup local
@@ -58,8 +60,20 @@ Ver `docs/SETUP.md` para detalles y troubleshooting.
 |---|---|
 | **Fase 1** — Carga, viewer, versionado, workflow básico, buscador, login | ✅ |
 | **Fase 2** — Multiárea, semáforo, notificaciones, vencimientos | ✅ |
-| **Fase 3** — Asistente IA (chat + draft + summary), OCR stub | ✅ (OCR stub, prod requiere Azure) |
+| **Fase 3** — Asistente IA (chat + draft + summary), OCR integrado | ✅ (Tesseract/PdfPig + Ollama/Qdrant local; cloud opcional) |
 | **Fase 4** — Organigrama, capacitación por rol, dashboard de cumplimiento | ✅ |
+| **Transversal** — Auditoría, trazabilidad, relaciones y exportaciones | ✅ |
+
+## Backlog funcional cerrado
+
+Validado contra `aFuncional/` y el código al 2026-04-24:
+
+- Alta documental completa por archivo, escaneo OCR o borrador IA versionado.
+- OCR persistido por versión y buscable desde la biblioteca.
+- Bitácora global de auditoría y auditoría por documento.
+- Documentos relacionados por proceso, producto y tags.
+- Exportación CSV de biblioteca y auditoría.
+- Acciones de compartir e imprimir en el detalle documental.
 
 | Admin CRUDs | Estado |
 |---|---|
@@ -76,15 +90,15 @@ cd backend
 dotnet test
 ```
 
-Actualmente: 19 tests cubriendo OCR stub, storage local, entidades del dominio.
+Actualmente: 23 tests cubriendo OCR, storage local, entidades del dominio.
 
 ## Pendiente para producción
 
-- Azure Blob con Immutable Policies (reemplaza MinIO, 1 cambio de config)
-- Azure Document Intelligence (reemplaza StubOcrService, 1 clase nueva)
-- Embeddings + vector search para el asistente IA (reemplaza scoring LIKE)
-- Firma digital calificada en aprobaciones (hoy aprobación por clic)
-- Observabilidad (Serilog + Seq / Application Insights)
+- Endurecer MinIO Object Lock/retención y backups
+- OCRmyPDF / Apache Tika para PDFs escaneados complejos y Office avanzado
+- Reindexación operacional de Qdrant + embeddings locales
+- Hash-chain sobre `AuditEvents`
+- Dashboards Prometheus/Grafana
 - Tests de integración end-to-end
 - CI/CD pipeline
 
@@ -92,4 +106,6 @@ Actualmente: 19 tests cubriendo OCR stub, storage local, entidades del dominio.
 
 - [`docs/SETUP.md`](docs/SETUP.md) — setup local paso a paso
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — diagramas de flujo + puntos de extensión
+- [`docs/OPEN_SOURCE_STACK.md`](docs/OPEN_SOURCE_STACK.md) — camino self-hosted sin servicios pagos obligatorios
+- [`docs/PRODUCT_BACKLOG.md`](docs/PRODUCT_BACKLOG.md) — backlog funcional priorizado
 - [`design-system/MASTER.md`](design-system/MASTER.md) — tokens, componentes, voz y tono

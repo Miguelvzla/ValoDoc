@@ -12,6 +12,7 @@ interface AuthContextValue {
   user: CurrentUser | null
   loading: boolean
   login: () => Promise<void>
+  switchMockUser: (email: string) => Promise<void>
   logout: () => void
   mode: 'oidc' | 'mock'
 }
@@ -68,6 +69,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const switchMockUser = async (email: string) => {
+    if (isOidcEnabled && userManager) return
+    const res = await mockLogin(email)
+    setUser(res.user)
+  }
+
   const logout = () => {
     if (isOidcEnabled && userManager) {
       localStorage.removeItem(USER_KEY)
@@ -84,7 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, mode: isOidcEnabled ? 'oidc' : 'mock' }}>
+    <AuthContext.Provider value={{ user, loading, login, switchMockUser, logout, mode: isOidcEnabled ? 'oidc' : 'mock' }}>
       {children}
     </AuthContext.Provider>
   )

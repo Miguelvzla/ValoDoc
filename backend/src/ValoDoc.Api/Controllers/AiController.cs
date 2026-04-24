@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ValoDoc.Api.Contracts;
 using ValoDoc.Api.Services;
+using ValoDoc.Domain.Enums;
 using ValoDoc.Infrastructure.Data;
 
 namespace ValoDoc.Api.Controllers;
@@ -10,14 +11,27 @@ namespace ValoDoc.Api.Controllers;
 [Route("api/ai")]
 public class AiController : ControllerBase
 {
+    private const string NoGroundedAnswer =
+        "No encontré documentación suficiente en ValoDoc para responder con respaldo documental. " +
+        "Cargá o indexá documentos relacionados, o reformulá la consulta con términos del repositorio documental.";
+
     private readonly ValoDocDbContext _db;
     private readonly IAiService _ai;
+    private readonly IRagIndexService _rag;
+    private readonly AppAccessService _access;
     private readonly ILogger<AiController> _logger;
 
-    public AiController(ValoDocDbContext db, IAiService ai, ILogger<AiController> logger)
+    public AiController(
+        ValoDocDbContext db,
+        IAiService ai,
+        IRagIndexService rag,
+        AppAccessService access,
+        ILogger<AiController> logger)
     {
         _db = db;
         _ai = ai;
+        _rag = rag;
+        _access = access;
         _logger = logger;
     }
 
@@ -30,7 +44,13 @@ public class AiController : ControllerBase
             return BadRequest(new { error = "Pregunta vacía" });
 
         var keywords = ExtractKeywords(request.Question);
-        var docs = await FindRelevantDocumentsAsync(keywords, limit: 6, ct);
+        var docs = await FindRelevantDocumentsAsync(request.Question, keywords, limit: 6, ct);
+
+        if (docs.Count == 0)
+        {
+            _logger.LogInformation("AI chat blocked because no grounded ValoDoc context was found");
+            return Ok(new ChatResponseDto(NoGroundedAnswer, [], _ai.IsMock));
+        }
 
         try
         {
@@ -44,6 +64,19 @@ public class AiController : ControllerBase
             _logger.LogError(ex, "Error calling AI service");
             return StatusCode(502, new { error = "El asistente no está disponible. Probá más tarde." });
         }
+    }
+
+    [HttpPost("rag/reindex")]
+    public async Task<ActionResult<object>> Reindex(CancellationToken ct)
+    {
+        if (!await _access.CanRunOperationalAiAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden reindexar RAG.");
+
+        if (!_rag.IsEnabled)
+            return BadRequest(new { error = "RAG vectorial no está habilitado. Configurá Rag:Provider=qdrant y Embeddings:Provider=ollama." });
+
+        var count = await _rag.ReindexAsync(ct);
+        return Ok(new { indexed = count });
     }
 
     [HttpPost("summarize/{documentId:guid}")]
@@ -70,6 +103,9 @@ public class AiController : ControllerBase
         [FromBody] GenerateDraftRequest request,
         CancellationToken ct)
     {
+        if (!await _access.CanManageDocumentsAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden generar borradores documentales.");
+
         if (string.IsNullOrWhiteSpace(request.Tipo) || string.IsNullOrWhiteSpace(request.Objetivo))
             return BadRequest(new { error = "Tipo y objetivo son obligatorios" });
 
@@ -105,10 +141,22 @@ public class AiController : ControllerBase
     }
 
     private async Task<IReadOnlyList<AiDocContext>> FindRelevantDocumentsAsync(
+        string question,
         IReadOnlyList<string> keywords,
         int limit,
         CancellationToken ct)
     {
+        if (_rag.IsEnabled)
+        {
+            var vectorIds = await _rag.SearchAsync(question, limit, ct);
+            if (vectorIds.Count > 0)
+            {
+                var vectorDocs = await LoadDocContextsAsync(vectorIds, ct);
+                if (vectorDocs.Count > 0)
+                    return vectorDocs;
+            }
+        }
+
         if (keywords.Count == 0) return [];
 
         // Para MVP materializamos y scoreamos client-side (catálogo chico).
@@ -116,7 +164,7 @@ public class AiController : ControllerBase
         var candidates = await _db.Documents
             .AsNoTracking()
             .Include(d => d.Area)
-            .Where(d => d.Estado != Domain.Enums.DocumentStatus.Obsolete)
+            .Where(d => d.Estado != DocumentStatus.Obsolete)
             .Select(d => new
             {
                 d.Id, d.Codigo, d.Titulo, AreaNombre = d.Area.Nombre, d.Observaciones
@@ -136,6 +184,32 @@ public class AiController : ControllerBase
             .ToList();
 
         return scored;
+    }
+
+    private async Task<IReadOnlyList<AiDocContext>> LoadDocContextsAsync(
+        IReadOnlyList<Guid> ids,
+        CancellationToken ct)
+    {
+        var order = ids.Select((id, index) => new { id, index }).ToDictionary(x => x.id, x => x.index);
+        var docs = await _db.Documents
+            .AsNoTracking()
+            .Include(d => d.Area)
+            .Include(d => d.Versiones)
+            .Where(d => ids.Contains(d.Id) && d.Estado != DocumentStatus.Obsolete)
+            .ToListAsync(ct);
+
+        return docs
+            .OrderBy(d => order[d.Id])
+            .Select(d =>
+            {
+                var extracted = d.Versiones
+                    .OrderByDescending(v => v.FechaCreacion)
+                    .Select(v => v.TextoExtraido)
+                    .FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
+                var context = string.Join("\n\n", new[] { d.Observaciones, extracted }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                return new AiDocContext(d.Id, d.Codigo, d.Titulo, d.Area.Nombre, context);
+            })
+            .ToList();
     }
 
     private static int ScoreMatch(string titulo, string codigo, string? observaciones, IReadOnlyList<string> keywords)

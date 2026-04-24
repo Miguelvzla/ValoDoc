@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ValoDoc.Api.Contracts;
+using ValoDoc.Api.Services;
 using ValoDoc.Infrastructure.Data;
 using ValoDoc.Infrastructure.Ocr;
 using ValoDoc.Infrastructure.Storage;
@@ -14,12 +15,16 @@ public class OcrController : ControllerBase
     private readonly ValoDocDbContext _db;
     private readonly IFileStorage _storage;
     private readonly IOcrService _ocr;
+    private readonly AuditWriter _audit;
+    private readonly AppAccessService _access;
 
-    public OcrController(ValoDocDbContext db, IFileStorage storage, IOcrService ocr)
+    public OcrController(ValoDocDbContext db, IFileStorage storage, IOcrService ocr, AuditWriter audit, AppAccessService access)
     {
         _db = db;
         _storage = storage;
         _ocr = ocr;
+        _audit = audit;
+        _access = access;
     }
 
     /// <summary>
@@ -31,8 +36,10 @@ public class OcrController : ControllerBase
         Guid versionId,
         CancellationToken ct)
     {
+        if (!await _access.CanManageDocumentsAsync(ct))
+            return _access.Forbidden("Solo Procesos o Admin sistema pueden procesar OCR sobre versiones.");
+
         var version = await _db.DocumentVersions
-            .AsNoTracking()
             .Include(v => v.Document)
             .FirstOrDefaultAsync(v => v.Id == versionId && v.DocumentId == documentId, ct);
 
@@ -50,6 +57,22 @@ public class OcrController : ControllerBase
 
         await using var stream = await _storage.OpenReadAsync(version.UrlArchivo, ct);
         var result = await _ocr.ExtractTextAsync(stream, info.OriginalFileName, info.ContentType, ct);
+
+        version.TextoExtraido = result.Text;
+        version.OcrEngine = result.Engine;
+        version.OcrConfidence = result.Confidence;
+        version.OcrProcesadoEn = DateTimeOffset.UtcNow;
+        version.Document.UltimaModificacion = DateTimeOffset.UtcNow;
+
+        await _audit.AddAsync(
+            "version",
+            "OCR procesado",
+            documentId,
+            $"{result.Engine}: {result.CharCount} caracteres",
+            "DocumentVersion",
+            version.Id.ToString(),
+            ct);
+        await _db.SaveChangesAsync(ct);
 
         return Ok(new OcrResponseDto(
             result.Text,

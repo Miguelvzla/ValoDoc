@@ -5,6 +5,14 @@ public class Role
     public Guid Id { get; set; }
     public required string Nombre { get; set; }
     public string? Descripcion { get; set; }
+    public string? Objetivo { get; set; }
+    public string? Responsabilidades { get; set; }
+    public string? Tareas { get; set; }
+    public string? Controles { get; set; }
+    public string? Competencias { get; set; }
+    public string? ReportaA { get; set; }
+    public DateTimeOffset? VigenteDesde { get; set; }
+    public DateTimeOffset? VigenteHasta { get; set; }
     public Guid? AreaId { get; set; }
     public Area? Area { get; set; }
 

@@ -5,8 +5,8 @@ namespace ValoDoc.Infrastructure.Ocr;
 
 /// <summary>
 /// Stub de OCR para desarrollo: extrae texto de archivos ya textuales (.txt, .md)
-/// y devuelve un placeholder descriptivo para el resto. En producción se reemplaza
-/// por AzureDocumentIntelligenceOcrService (requiere key Azure) o Tesseract.
+/// y devuelve un placeholder descriptivo para el resto. Para OCR real se usa
+/// Tesseract/PdfPig, con OCRmyPDF o Apache Tika como extensiones open source.
 /// </summary>
 public class StubOcrService : IOcrService
 {
@@ -37,8 +37,8 @@ public class StubOcrService : IOcrService
         {
             var length = input.CanSeek ? input.Length : -1;
             text = $"[OCR STUB] Archivo PDF detectado ({(length > 0 ? length + " bytes" : "tamaño desconocido")}).\n" +
-                   "En producción, Azure Document Intelligence extraería aquí el texto completo,\n" +
-                   "tablas estructuradas y campos clave del documento.\n\n" +
+                   "El camino open-source usa PdfPig/Tesseract; OCRmyPDF o Apache Tika pueden ampliar\n" +
+                   "extraccion de texto, tablas y metadatos.\n\n" +
                    $"Nombre original: {fileName}";
             confidence = 0.0;
         }

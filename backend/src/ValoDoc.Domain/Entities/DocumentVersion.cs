@@ -13,4 +13,8 @@ public class DocumentVersion
     public DocumentStatus Estado { get; set; } = DocumentStatus.Draft;
     public DateTimeOffset FechaCreacion { get; set; } = DateTimeOffset.UtcNow;
     public string? CreadoPor { get; set; }
+    public string? TextoExtraido { get; set; }
+    public string? OcrEngine { get; set; }
+    public double? OcrConfidence { get; set; }
+    public DateTimeOffset? OcrProcesadoEn { get; set; }
 }

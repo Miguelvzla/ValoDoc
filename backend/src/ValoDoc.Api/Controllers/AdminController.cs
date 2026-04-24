@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ValoDoc.Api.Contracts;
+using ValoDoc.Api.Services;
 using ValoDoc.Domain.Enums;
 using ValoDoc.Infrastructure.Data;
 
@@ -11,11 +12,19 @@ namespace ValoDoc.Api.Controllers;
 public class AdminController : ControllerBase
 {
     private readonly ValoDocDbContext _db;
-    public AdminController(ValoDocDbContext db) => _db = db;
+    private readonly AppAccessService _access;
+    public AdminController(ValoDocDbContext db, AppAccessService access)
+    {
+        _db = db;
+        _access = access;
+    }
 
     [HttpGet("overview")]
     public async Task<ActionResult<AdminOverviewDto>> Overview(CancellationToken ct)
     {
+        if (!await _access.CanManageHumanCapitalAsync(ct))
+            return _access.Forbidden("Solo Capital Humano o Admin sistema pueden ver esta administración.");
+
         var users = await _db.Users.CountAsync(ct);
         var roles = await _db.Roles.CountAsync(ct);
         var areas = await _db.Areas.CountAsync(ct);

@@ -23,14 +23,22 @@ public class Document
     public Guid? SubprocesoId { get; set; }
     public Subproceso? Subproceso { get; set; }
 
+    public Guid? ProductoId { get; set; }
+    public Producto? Producto { get; set; }
+
     public string VersionActual { get; set; } = "1.0";
     public bool Confidencial { get; set; }
+    public string? Criticidad { get; set; }
+    public string? Tags { get; set; }
 
     public DateTimeOffset? FechaAprobacion { get; set; }
     public DateTimeOffset? FechaVigencia { get; set; }
     public DateTimeOffset? ProximaRevision { get; set; }
+    public DateTimeOffset? FechaVencimiento { get; set; }
 
     public string? UrlArchivo { get; set; }
+    public string? UrlFuente { get; set; }
+    public string? SistemaAplicacion { get; set; }
     public string? Observaciones { get; set; }
 
     public DateTimeOffset FechaCreacion { get; set; } = DateTimeOffset.UtcNow;

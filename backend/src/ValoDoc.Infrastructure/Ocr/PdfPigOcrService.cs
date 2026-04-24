@@ -8,7 +8,7 @@ namespace ValoDoc.Infrastructure.Ocr;
 /// <summary>
 /// OCR híbrido: extrae texto real de PDFs con capa de texto (PdfPig), y delega
 /// al stub para imágenes / PDFs escaneados / formatos no soportados. Sirve de
-/// puente entre "sin OCR" y "Tesseract/Azure Doc Intelligence" en producción.
+/// puente entre "sin OCR" y el camino open-source con Tesseract/OCRmyPDF/Tika.
 /// </summary>
 public class PdfPigOcrService : IOcrService
 {

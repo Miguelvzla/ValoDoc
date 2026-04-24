@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ValoDoc.Api.Contracts;
+using ValoDoc.Api.Services;
 using ValoDoc.Domain.Entities;
 using ValoDoc.Infrastructure.Data;
 
@@ -11,11 +12,19 @@ namespace ValoDoc.Api.Controllers;
 public class UsersController : ControllerBase
 {
     private readonly ValoDocDbContext _db;
-    public UsersController(ValoDocDbContext db) => _db = db;
+    private readonly AppAccessService _access;
+    public UsersController(ValoDocDbContext db, AppAccessService access)
+    {
+        _db = db;
+        _access = access;
+    }
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<UserWithRolesDto>>> List(CancellationToken ct)
     {
+        if (!await _access.CanManageHumanCapitalAsync(ct))
+            return _access.Forbidden("Solo Capital Humano o Admin sistema pueden administrar usuarios y funciones.");
+
         var users = await _db.Users
             .AsNoTracking()
             .Include(u => u.Area)
@@ -50,6 +59,9 @@ public class UsersController : ControllerBase
     [HttpPut("{id:guid}/roles")]
     public async Task<IActionResult> SetRoles(Guid id, [FromBody] SetUserRolesRequest request, CancellationToken ct)
     {
+        if (!await _access.CanManageHumanCapitalAsync(ct))
+            return _access.Forbidden("Solo Capital Humano o Admin sistema pueden administrar usuarios y funciones.");
+
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
         if (user is null) return NotFound();
 
