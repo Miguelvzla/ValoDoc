@@ -74,7 +74,15 @@
       "Bash(dotnet test *)",
       "Bash(docker system *)",
       "Bash(npm cache *)",
-      "Bash(dotnet nuget *)"
+      "Bash(dotnet nuget *)",
+      "Bash(git commit *)",
+      "Bash(git remote *)",
+      "Bash(git push *)",
+      "Bash(docker info *)",
+      "Bash(dotnet run *)",
+      "PowerShell(Get-NetTCPConnection *)",
+      "PowerShell(docker compose *)",
+      "PowerShell(try { \\(Invoke-WebRequest -Uri \"http://localhost:5237/health\" -UseBasicParsing -TimeoutSec 5\\).StatusCode } catch { try { \\(Invoke-WebRequest -Uri \"http://localhost:5237/\" -UseBasicParsing -TimeoutSec 5\\).StatusCode } catch { $_.Exception.Message } })"
     ]
   }
 }
